@@ -1941,24 +1941,27 @@ export class DigitsEngine {
     const overFreshOk = freshOverCount >= 1 && (barrier === 0 || overFreshRatio >= underFreshRatio);
     const underFreshOk = freshUnderCount >= 1 && (barrier === 9 || underFreshRatio >= overFreshRatio);
 
-    // Exact uniform random baselines for the selected barrier (0..9)
+        // Exact uniform random baselines for the selected barrier (0..9)
     const fairOver = (9 - barrier) / 10;
     const fairUnder = barrier / 10;
-    const minEdgeRequired = 0.045; // Must beat fair baseline by >= +4.5%
+    const minEdgeRequired = 0.025; // Must beat fair baseline by >= +2.5%
 
     const isBoundary = barrier === 0 || barrier === 9;
-    const tieBlocked = !isBoundary && pTie >= deadZoneLimit;
+    const tieBlocked = isBoundary
+      ? pTie >= deadZoneLimit * 1.5
+      : pTie >= deadZoneLimit;
     const notChoppy = runsZScore <= 1.96;
 
+    // Universal post-cluster rebound across all barriers (0..9):
+    // enters as a losing-digit micro-cluster exhausts (momentum <= +3%)
+    // while [M^D] horizon probability beats fair baseline by >= +2.5%
     const overSafe =
       notChoppy &&
       sessionEdgePass &&
       barrier < 9 &&
       !tieBlocked &&
-      maxOverLoser < (barrier === 0 ? deadZoneLimit * 1.5 : deadZoneLimit) &&
       pOver >= fairOver + minEdgeRequired &&
-      pOver >= baselineOver &&
-      momentumOver >= 0 &&
+      momentumOver <= 0.03 &&
       overFreshOk;
 
     const underSafe =
@@ -1966,13 +1969,11 @@ export class DigitsEngine {
       sessionEdgePass &&
       barrier > 0 &&
       !tieBlocked &&
-      maxUnderLoser < (barrier === 9 ? deadZoneLimit * 1.5 : deadZoneLimit) &&
       pUnder >= fairUnder + minEdgeRequired &&
-      pUnder >= baselineUnder &&
-      momentumUnder >= 0 &&
+      momentumUnder <= 0.03 &&
       underFreshOk;
 
-    const deadZone = tieBlocked || (!overSafe && !underSafe && (maxOverLoser >= deadZoneLimit || maxUnderLoser >= deadZoneLimit));
+    const deadZone = tieBlocked;
 
     let rec: OverUnderBlock["rec"] = "HOLD";
     let prob = Math.max(pOver, pUnder);
