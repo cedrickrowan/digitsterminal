@@ -690,10 +690,14 @@ export default function DigitsApp() {
         workerRef.current?.postMessage({ type: "navSeed", digits: clean.slice(-(cfgRef.current.lookback)), size: cfgRef.current.lookback });
         scheduleRender();
       },
-      onTick: (digit, quote, _e, arrival, sym) => {
+      onTick: (digit, quote, epoch, arrival, sym) => {
         // Isolation guard: a late packet from the previous volatility must
         // never enter this instrument's statistics.
         if (sym !== cfgRef.current.symbol) return;
+        // Deduplication guard: ignore duplicate delivery of the same Deriv tick epoch
+        if (epoch > 0 && epoch === lastEpochRef.current) return;
+        if (epoch > 0) lastEpochRef.current = epoch;
+
         // A fresh arrival invalidates a timer scheduled for the previous tick.
         cancelLeadUpFire();
         const prev = lastArrivalRef.current;
