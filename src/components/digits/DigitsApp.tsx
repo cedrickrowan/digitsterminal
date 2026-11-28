@@ -115,8 +115,9 @@ export default function DigitsApp() {
   if (!priceDeltasRef.current) priceDeltasRef.current = new FloatRing(64);
 
   const lastArrivalRef = useRef<number>(0);
+  const lastEpochRef = useRef<number>(0);
   const totalTicksRef = useRef(0);
-  const lastPriceRef = useRef<number>(0);
+  const lastPriceRef = useRef(0);
   const pingMedianRef = useRef<number[]>([]);
   const confRef = useRef(0);
   const healthRef = useRef<NetHealth>("yellow");
@@ -526,6 +527,7 @@ export default function DigitsApp() {
     priceSeriesRef.current!.reset();
     priceDeltasRef.current!.reset();
     lastArrivalRef.current = 0;
+    lastEpochRef.current = 0;
     totalTicksRef.current = 0;
     lastPriceRef.current = 0;
     confRef.current = 0;
