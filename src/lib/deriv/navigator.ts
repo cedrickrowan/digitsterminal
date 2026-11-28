@@ -2065,10 +2065,10 @@ export class DigitsEngine {
     const pEven = clamp(rawEven, 0.05, 0.95);
     const pOdd = 1.0 - pEven;
 
-    // Pair/streak clustering gate: negative runsZScore confirms digits are
-    // grouping into Even/Odd pairs & streaks rather than alternating E-O-E-O
-    const pairClusteringActive = runsZScore <= 0.0;
-    const minEdgeRequired = 0.045; // >= 54.5% win prob to clear payout spread
+        // Pair/streak clustering gate: runsZScore <= 0.5 allows early Even/Odd
+    // pair & streak waves while still blocking choppy E-O-E-O alternation
+    const pairClusteringActive = runsZScore <= 0.5;
+    const minEdgeRequired = 0.025; // >= 52.5% win prob (aligned with Over/Under)
 
     const evenFreshOk = freshEvenCount >= 1 && freshEvenCount >= freshOddCount;
     const oddFreshOk = freshOddCount >= 1 && freshOddCount >= freshEvenCount;
@@ -2077,7 +2077,6 @@ export class DigitsEngine {
       sessionEdgePass &&
       pairClusteringActive &&
       pEven >= 0.5 + minEdgeRequired &&
-      pEven >= baselineEven &&
       momentumEven >= 0 &&
       evenFreshOk;
 
@@ -2085,7 +2084,6 @@ export class DigitsEngine {
       sessionEdgePass &&
       pairClusteringActive &&
       pOdd >= 0.5 + minEdgeRequired &&
-      pOdd >= baselineOdd &&
       momentumOdd >= 0 &&
       oddFreshOk;
 
