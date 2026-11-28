@@ -89,18 +89,37 @@ function decisionFor(p: Props): { side: string; conf: number; tone: "cyan" | "ma
         : { side: `OVER ${b.barrier}`, conf: b.pOver, tone: "cyan", source: "navigator" };
     }
 
-    if (p.market === "evenodd" && nav.evenOdd) {
+   if (p.market === "evenodd" && nav.evenOdd) {
       const b = nav.evenOdd;
+      if (b.rec === "HOLD") {
+        const leadOdd = b.pOdd > b.pEven;
+        return {
+          side: "HOLD",
+          conf: leadOdd ? b.pOdd : b.pEven,
+          tone: leadOdd ? "magenta" : "cyan",
+          source: "navigator",
+        };
+      }
       return b.rec === "ODD"
         ? { side: "ODD", conf: b.pOdd, tone: "magenta", source: "navigator" }
         : { side: "EVEN", conf: b.pEven, tone: "cyan", source: "navigator" };
     }
     if (p.market === "risefall" && nav.riseFall) {
       const b = nav.riseFall;
+      if (b.rec === "HOLD") {
+        const leadFall = b.pFall > b.pRise;
+        return {
+          side: "HOLD",
+          conf: leadFall ? b.pFall : b.pRise,
+          tone: leadFall ? "magenta" : "cyan",
+          source: "navigator",
+        };
+      }
       return b.rec === "FALL"
         ? { side: "FALL", conf: b.pFall, tone: "magenta", source: "navigator" }
         : { side: "RISE", conf: b.pRise, tone: "cyan", source: "navigator" };
     }
+
 const target = p.predictDigit;
 const targetProb = nav.digits[target]?.landingProb ?? nav.topTargetProb;
 return { side: `MATCH ${target}`, conf: targetProb, tone: "cyan", source: "navigator" };
