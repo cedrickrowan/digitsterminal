@@ -1171,21 +1171,20 @@ export class DigitsEngine {
       decodedHiddenRegimeState = bestFinalState;
     }
 
-        // 1b. Symmetrically Fuse Unified Context + VMM priors across ALL rows weighted by historical marginal frequency
+          // 1b. Gently fuse normalized Unified Context + VMM prior (85% empirical T1 / 15% prior, no squared frequency bias)
     if (input.unifiedPrior && input.unifiedPrior.length === 10) {
+      let priorNormSum = 0.0;
+      for (let j = 0; j < 10; j++) priorNormSum += Math.max(1e-6, input.unifiedPrior[j]);
+      const invPriorNorm = priorNormSum > 0 ? 1.0 / priorNormSum : 0.1;
+
       for (let row = 0; row < 10; row++) {
         const rowOffset = row * 10;
         let rowBlendSum = 0.0;
-        
         for (let j = 0; j < 10; j++) {
-          const pPrior = Math.max(1e-6, input.unifiedPrior[j]);
-          // Weights the prior by historical marginal probability to maintain absolute structural stability across matrix powers
-          const marginalWeight = (this.freq100[j] + 1.0) / (N + 10.0);
-          
-          this.T1[rowOffset + j] = 0.65 * this.T1[rowOffset + j] + 0.35 * pPrior * (marginalWeight / 0.10);
+          const pPriorNorm = Math.max(1e-6, input.unifiedPrior[j]) * invPriorNorm;
+          this.T1[rowOffset + j] = 0.85 * this.T1[rowOffset + j] + 0.15 * pPriorNorm;
           rowBlendSum += this.T1[rowOffset + j];
         }
-        
         if (rowBlendSum > 0) {
           const invSum = 1.0 / rowBlendSum;
           for (let j = 0; j < 10; j++) this.T1[rowOffset + j] *= invSum;
@@ -2061,8 +2060,8 @@ export class DigitsEngine {
     const momentumEven = microEvenFrac - baselineEven;
     const momentumOdd = (1.0 - microEvenFrac) - baselineOdd;
 
-    // Combine M^D matrix probability with signed micro-window momentum
-    const pEven = clamp(rawEven + 0.35 * momentumEven, 0.05, 0.95);
+        // Pure M^D matrix parity probability (momentum is checked separately in evenSafe / oddSafe)
+    const pEven = clamp(rawEven, 0.05, 0.95);
     const pOdd = 1.0 - pEven;
 
     // Pair/streak clustering gate: negative runsZScore confirms digits are
