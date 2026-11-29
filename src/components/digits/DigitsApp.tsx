@@ -1191,14 +1191,16 @@ export default function DigitsApp() {
               
                         <PredictedDigit
           digit={cfg.predictDigit}
-          confidence={
+           confidence={
             cfg.market === "differs"
               ? (navResult?.digits?.[cfg.predictDigit]?.landingProb !== undefined
                   ? 1 - navResult.digits[cfg.predictDigit].landingProb
-                  : 0.9)
-              : (navResult?.marketRecProb !== undefined
-                  ? navResult.marketRecProb
-                  : Math.min(1, Number(context.weighted?.[cfg.predictDigit] ?? 0.10)))
+                  : 0.90)
+              : (navResult?.digits?.[cfg.predictDigit]?.landingProb !== undefined
+                  ? navResult.digits[cfg.predictDigit].landingProb
+                  : (navResult?.marketRecProb !== undefined
+                      ? navResult.marketRecProb
+                      : Math.min(1, Number(context.weighted?.[cfg.predictDigit] ?? 0.10))))
           }
           confidenceAdjust={engineReport?.confidenceAdjust}
           highlight={
