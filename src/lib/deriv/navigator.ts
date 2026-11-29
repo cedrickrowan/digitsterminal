@@ -1514,9 +1514,12 @@ export class DigitsEngine {
       }
     }
 
-    // 8. Projection Metrics per Digit
+        // 8. Projection Metrics per Digit
     const currOffset = currDigit * 10;
     const digitMetrics: DigitMetrics[] = [];
+    const rawMaxContracts = input.navThresholds?.maxContracts;
+    const totalContracts = Number.isFinite(rawMaxContracts) ? Math.min(20, Math.max(1, Math.floor(rawMaxContracts!))) : 5;
+    const runSpan = Math.max(D, totalContracts);
 
     for (let d = 0; d < 10; d++) {
       const landingProb = this.TD[currOffset + d];
@@ -1529,8 +1532,8 @@ export class DigitsEngine {
       // Exact Multi-Appearance via Dynamic Programming
       const multiHitProb = this.computeHitCountProb(currDigit, d, D, 2, this.dpHitA, this.dpHitB, botJump, entryDelay);
       const threeHitProb = this.computeHitCountProb(currDigit, d, D, 3, this.dpHitB, this.dpHitA, botJump, entryDelay);
-      const pairProb = this.computeRunAtLeastOnce(currDigit, d, D, 2, this.dpRunA, this.dpRunB, botJump, entryDelay);
-      const tripleProb = this.computeRunAtLeastOnce(currDigit, d, D, 3, this.dpRunB, this.dpRunA, botJump, entryDelay);
+      const pairProb = this.computeRunAtLeastOnce(currDigit, d, runSpan, 2, this.dpRunA, this.dpRunB, botJump, entryDelay);
+      const tripleProb = this.computeRunAtLeastOnce(currDigit, d, runSpan, 3, this.dpRunB, this.dpRunA, botJump, entryDelay);
 
       digitMetrics.push({
         digit: d,
@@ -1623,9 +1626,8 @@ export class DigitsEngine {
       pMarkovDelayTarget = TDelay[currOffset + targetDigit];
     }
         // Evaluate exact settlement probabilities across Contracts 1..maxContracts
-    const rawMaxContracts = input.navThresholds?.maxContracts;
-    const totalContracts = Number.isFinite(rawMaxContracts) ? Math.min(20, Math.max(1, Math.floor(rawMaxContracts!))) : 5;
     const contractProbs: { step: number; prob: number }[] = [{ step: settleStep, prob: pMarkovDTarget }];
+
     const TContract = new Float64Array(100);
     for (let c = 1; c < totalContracts; c++) {
       const cStep = settleStep + c * (botJump + D);
