@@ -2065,11 +2065,12 @@ export class DigitsEngine {
    *  matrix exponentiation, corroborated by Wald–Wolfowitz pair/run clustering
    *  (runsZScore <= 0), micro-window momentum, fresh parity balance, and
    *  the live Session Edge Gate. */
-  private computeParity(
+    private computeParity(
     currOffset: number,
     freshPool: number[] = [],
     sessionEdgePass: boolean = true,
     runsZScore: number = 0,
+    parityTargetPct?: number,
   ): ParityBlock {
     const N = Math.min(this.count, this.bufferSize);
     let rawEven = 0.0;
@@ -2096,14 +2097,29 @@ export class DigitsEngine {
     const momentumEven = microEvenFrac - baselineEven;
     const momentumOdd = (1.0 - microEvenFrac) - baselineOdd;
 
-        // Pure M^D matrix parity probability (momentum is checked separately in evenSafe / oddSafe)
+    // Pure M^D matrix parity probability
     const pEven = clamp(rawEven, 0.05, 0.95);
     const pOdd = 1.0 - pEven;
 
-        // Pair/streak clustering gate: runsZScore <= 0.5 allows early Even/Odd
-    // pair & streak waves while still blocking choppy E-O-E-O alternation
+    // Exact Lookback-driven edge & sweet-spot momentum band (aligned with Over/Under)
+    const activeLookback = Math.max(3, this.bufferSize);
+    const minEdgeRequired = clamp(0.24 / Math.sqrt(activeLookback), 0.008, 0.06);
+    const minMomentum = clamp(0.12 / Math.sqrt(activeLookback), 0.004, 0.035);
+    const maxMomentum = clamp(1.15 / Math.sqrt(activeLookback), 0.03, 0.22);
+
+    // Respect user's Parity confluence % input field whenever it exceeds 50%
+    const userFloor = Number.isFinite(parityTargetPct) ? clamp(parityTargetPct! / 100, 0.05, 0.98) : 0;
+    const requiredParityProb = Math.max(0.5 + minEdgeRequired, userFloor > 0.5 ? userFloor : 0);
+
+    // Pair/streak clustering gate: blocks choppy E-O-E-O alternation
     const pairClusteringActive = runsZScore <= 0.5;
-    const minEdgeRequired = 0.025; // >= 52.5% win prob (aligned with Over/Under)
+
+    // Strict tick-over-tick rising slope gate:
+    // Only triggers when the predicted parity side's percentage is actively increasing on this tick
+    const evenRising = this.prevPEven < 0 || pEven > this.prevPEven + 1e-6;
+    const oddRising = this.prevPOdd < 0 || pOdd > this.prevPOdd + 1e-6;
+    this.prevPEven = pEven;
+    this.prevPOdd = pOdd;
 
     const evenFreshOk = freshEvenCount >= 1 && freshEvenCount >= freshOddCount;
     const oddFreshOk = freshOddCount >= 1 && freshOddCount >= freshEvenCount;
@@ -2111,15 +2127,19 @@ export class DigitsEngine {
     const evenSafe =
       sessionEdgePass &&
       pairClusteringActive &&
-      pEven >= 0.5 + minEdgeRequired &&
-      momentumEven >= 0 &&
+      evenRising &&
+      pEven >= requiredParityProb &&
+      momentumEven >= minMomentum &&
+      momentumEven <= maxMomentum &&
       evenFreshOk;
 
     const oddSafe =
       sessionEdgePass &&
       pairClusteringActive &&
-      pOdd >= 0.5 + minEdgeRequired &&
-      momentumOdd >= 0 &&
+      oddRising &&
+      pOdd >= requiredParityProb &&
+      momentumOdd >= minMomentum &&
+      momentumOdd <= maxMomentum &&
       oddFreshOk;
 
     let rec: ParityBlock["rec"] = "HOLD";
@@ -2145,7 +2165,7 @@ export class DigitsEngine {
       }
     }
 
-        return { pEven, pOdd, baselineEven, momentumEven, momentumOdd, rec, prob, velocity };
+    return { pEven, pOdd, baselineEven, momentumEven, momentumOdd, rec, prob, velocity };
   }
 
     /** Rise/Fall direction engine (v3): pure price-increment analysis —
