@@ -639,6 +639,8 @@ export class DigitsEngine {
   private readonly prevLandingProb: Float64Array = new Float64Array(10).fill(-1);
   private prevPOver: number = -1;
   private prevPUnder: number = -1;
+  private prevPEven: number = -1;
+  private prevPOdd: number = -1;
   private readonly prevRuleMetrics: Map<string, number> = new Map();
   private lastSlopeTickId: number = -1;
 
@@ -788,6 +790,8 @@ export class DigitsEngine {
     this.prevLandingProb.fill(-1);
     this.prevPOver = -1;
     this.prevPUnder = -1;
+    this.prevPEven = -1;
+    this.prevPOdd = -1;
     this.prevRuleMetrics.clear();
     this.lastSlopeTickId = -1;
   }
@@ -1587,7 +1591,8 @@ export class DigitsEngine {
       zRun,
       ouTargetPct,
     );
-    const evenOdd = this.computeParity(currOffset, freshPool, sessionEdgePass && lorenzStableOk, zRun);
+    const parityTargetPct = input.navThresholds?.parityPct;
+    const evenOdd = this.computeParity(currOffset, freshPool, sessionEdgePass && lorenzStableOk, zRun, parityTargetPct);
     const riseFall = this.computeDirection(sessionEdgePass && lorenzStableOk, !!input.navRules?.lorenzStable);
     const fmtPrice = input.price > 0 ? input.price.toFixed(input.pip) : "";
     const is1sSymbol = input.symbol.startsWith("1HZ");
