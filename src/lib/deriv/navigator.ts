@@ -637,6 +637,8 @@ export class DigitsEngine {
   private readonly freqMicro: Int32Array = new Int32Array(10);
   private readonly freqTail: Int32Array = new Int32Array(10);
   private readonly prevLandingProb: Float64Array = new Float64Array(10).fill(-1);
+  private prevPOver: number = -1;
+  private prevPUnder: number = -1;
   private readonly prevRuleMetrics: Map<string, number> = new Map();
   private lastSlopeTickId: number = -1;
 
@@ -783,6 +785,8 @@ export class DigitsEngine {
     this.priceLorenzY = 0.0;
     this.priceLorenzZ = 25.0;
     this.prevLandingProb.fill(-1);
+    this.prevPOver = -1;
+    this.prevPUnder = -1;
     this.prevRuleMetrics.clear();
     this.lastSlopeTickId = -1;
   }
@@ -1572,7 +1576,16 @@ export class DigitsEngine {
     const liveEdgePct = input.sessionEdgePct ?? 0;
     const sessionEdgePass = !edgeGateOn || settledCount === 0 || liveEdgePct >= edgeGateMin;
     const lorenzStableOk = !input.navRules?.lorenzStable || !lorenzFlip;
-    const overUnder = this.computeOverUnder(currOffset, barrier, deadZoneLimit, freshPool, sessionEdgePass && lorenzStableOk, zRun);
+    const ouTargetPct = input.navThresholds?.barrierPct;
+    const overUnder = this.computeOverUnder(
+      currOffset,
+      barrier,
+      deadZoneLimit,
+      freshPool,
+      sessionEdgePass && lorenzStableOk,
+      zRun,
+      ouTargetPct,
+    );
     const evenOdd = this.computeParity(currOffset, freshPool, sessionEdgePass && lorenzStableOk, zRun);
     const riseFall = this.computeDirection(sessionEdgePass && lorenzStableOk, !!input.navRules?.lorenzStable);
     const fmtPrice = input.price > 0 ? input.price.toFixed(input.pip) : "";
@@ -1880,19 +1893,18 @@ export class DigitsEngine {
    *    Barrier 0: Over 0 only (digits 1-9 win, 0 loses). P(Under) = 0.
    *    Barrier 9: Under 9 only (digits 0-8 win, 9 loses). P(Over) = 0.
    */
-     private computeOverUnder(
+       private computeOverUnder(
     currOffset: number,
     barrier: number,
     deadZoneLimit = NAV_TIE_DEAD_ZONE,
     freshPool: number[] = [],
     sessionEdgePass: boolean = true,
     runsZScore: number = 0,
+    ouTargetPct?: number,
   ): OverUnderBlock {
     const N = Math.min(this.count, this.bufferSize);
     let rawOver = 0.0;
     let rawUnder = 0.0;
-    let maxOverLoser = 0.0;  // highest single losing digit for OVER (0..barrier)
-    let maxUnderLoser = 0.0; // highest single losing digit for UNDER (barrier..9)
     let freshOverCount = 0;
     let freshUnderCount = 0;
 
@@ -1906,8 +1918,6 @@ export class DigitsEngine {
         rawUnder += p;
         if (isFresh) freshUnderCount++;
       }
-      if (d <= barrier && p > maxOverLoser) maxOverLoser = p;
-      if (d >= barrier && p > maxUnderLoser) maxUnderLoser = p;
     }
     const pTie = this.TD[currOffset + barrier];
     const pOver = rawOver;
@@ -1939,14 +1949,22 @@ export class DigitsEngine {
     const underDigitsTotal = Math.max(1, barrier);
     const overFreshRatio = barrier < 9 ? freshOverCount / overDigitsTotal : 0;
     const underFreshRatio = barrier > 0 ? freshUnderCount / underDigitsTotal : 0;
-    // Winning side must have at least 1 fresh digit and >= fresh density of the opposite side
     const overFreshOk = freshOverCount >= 1 && (barrier === 0 || overFreshRatio >= underFreshRatio);
     const underFreshOk = freshUnderCount >= 1 && (barrier === 9 || underFreshRatio >= overFreshRatio);
 
-        // Exact uniform random baselines for the selected barrier (0..9)
+    // Exact uniform random baselines for the selected barrier (0..9)
     const fairOver = (9 - barrier) / 10;
     const fairUnder = barrier / 10;
-    const minEdgeRequired = 0.025; // Must beat fair baseline by >= +2.5%
+
+    // Buffer-adaptive edge & positive momentum floors (scales across any Lookback)
+    const effectiveN = Math.max(20, N);
+    const minEdgeRequired = clamp(0.24 / Math.sqrt(effectiveN), 0.015, 0.045);
+    const minMomentum = clamp(0.12 / Math.sqrt(effectiveN), 0.008, 0.025);
+
+    // Respect user's O/U confluence % input field whenever it exceeds the barrier's fair baseline
+    const userFloor = Number.isFinite(ouTargetPct) ? clamp(ouTargetPct! / 100, 0.05, 0.98) : 0;
+    const requiredOverProb = Math.max(fairOver + minEdgeRequired, userFloor > fairOver ? userFloor : 0);
+    const requiredUnderProb = Math.max(fairUnder + minEdgeRequired, userFloor > fairUnder ? userFloor : 0);
 
     const isBoundary = barrier === 0 || barrier === 9;
     const tieBlocked = isBoundary
@@ -1954,16 +1972,21 @@ export class DigitsEngine {
       : pTie >= deadZoneLimit;
     const notChoppy = runsZScore <= 1.96;
 
-    // Universal post-cluster rebound across all barriers (0..9):
-    // enters as a losing-digit micro-cluster exhausts (momentum <= +3%)
-    // while [M^D] horizon probability beats fair baseline by >= +2.5%
+    // Strict tick-over-tick rising slope gate:
+    // Only triggers when the predicted side's percentage is actively increasing on this tick
+    const overRising = this.prevPOver < 0 || pOver > this.prevPOver + 1e-6;
+    const underRising = this.prevPUnder < 0 || pUnder > this.prevPUnder + 1e-6;
+    this.prevPOver = pOver;
+    this.prevPUnder = pUnder;
+
     const overSafe =
       notChoppy &&
       sessionEdgePass &&
       barrier < 9 &&
       !tieBlocked &&
-      pOver >= fairOver + minEdgeRequired &&
-      momentumOver <= 0.03 &&
+      overRising &&
+      pOver >= requiredOverProb &&
+      momentumOver >= minMomentum &&
       overFreshOk;
 
     const underSafe =
@@ -1971,8 +1994,9 @@ export class DigitsEngine {
       sessionEdgePass &&
       barrier > 0 &&
       !tieBlocked &&
-      pUnder >= fairUnder + minEdgeRequired &&
-      momentumUnder <= 0.03 &&
+      underRising &&
+      pUnder >= requiredUnderProb &&
+      momentumUnder >= minMomentum &&
       underFreshOk;
 
     const deadZone = tieBlocked;
@@ -2027,7 +2051,7 @@ export class DigitsEngine {
       velocity,
     };
   }
- 
+
     /** Even/Odd horizon engine (v3): P(Even) = Σ_{even d} [M^D]_{s0,d} via
    *  matrix exponentiation, corroborated by Wald–Wolfowitz pair/run clustering
    *  (runsZScore <= 0), micro-window momentum, fresh parity balance, and
