@@ -1957,10 +1957,11 @@ export class DigitsEngine {
     const fairOver = (9 - barrier) / 10;
     const fairUnder = barrier / 10;
 
-    // Buffer-adaptive edge & positive momentum floors (scales across any Lookback)
-    const effectiveN = Math.max(20, N);
-    const minEdgeRequired = clamp(0.24 / Math.sqrt(effectiveN), 0.015, 0.045);
-    const minMomentum = clamp(0.12 / Math.sqrt(effectiveN), 0.008, 0.025);
+        // Exact Lookback-driven edge & sweet-spot momentum band (driven by user's selected bufferSize)
+    const activeLookback = Math.max(3, this.bufferSize);
+    const minEdgeRequired = clamp(0.24 / Math.sqrt(activeLookback), 0.008, 0.06);
+    const minMomentum = clamp(0.12 / Math.sqrt(activeLookback), 0.004, 0.035);
+    const maxMomentum = clamp(1.15 / Math.sqrt(activeLookback), 0.03, 0.22);
 
     // Respect user's O/U confluence % input field whenever it exceeds the barrier's fair baseline
     const userFloor = Number.isFinite(ouTargetPct) ? clamp(ouTargetPct! / 100, 0.05, 0.98) : 0;
@@ -1988,6 +1989,7 @@ export class DigitsEngine {
       overRising &&
       pOver >= requiredOverProb &&
       momentumOver >= minMomentum &&
+      momentumOver <= maxMomentum &&
       overFreshOk;
 
     const underSafe =
@@ -1998,6 +2000,7 @@ export class DigitsEngine {
       underRising &&
       pUnder >= requiredUnderProb &&
       momentumUnder >= minMomentum &&
+      momentumUnder <= maxMomentum &&
       underFreshOk;
 
     const deadZone = tieBlocked;
