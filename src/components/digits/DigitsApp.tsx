@@ -63,8 +63,7 @@ import { SessionScorecard } from "./SessionScorecard";
 import type { EngineResult } from "@/lib/deriv/navigator";
 import { isFeedSafe, isNavigatorAlertEligible } from "@/lib/deriv/alertSafety";
 
-
-const MAX_BUFFER = 900;
+const MAX_BUFFER = 5000;
 
 export default function DigitsApp() {
   const [cfg, setCfg] = useState<AppConfig>(() => loadConfig());
@@ -489,13 +488,17 @@ export default function DigitsApp() {
   // the navigator buffer both resize, and the navigator is re-seeded from the
   // main-thread ring so it doesn't wait for 100 fresh live ticks.
   useEffect(() => {
-    workerRef.current?.postMessage({ type: "lookback", lookback: cfg.lookback });
-    workerRef.current?.postMessage({ type: "navLookback", size: cfg.lookback });
-    const seed = bufRef.current!.lastN(cfg.lookback);
+    const targetLookback = Math.min(MAX_BUFFER, Math.max(10, Math.round(cfg.lookback || 100)));
+    workerRef.current?.postMessage({ type: "lookback", lookback: targetLookback });
+    workerRef.current?.postMessage({ type: "navLookback", size: targetLookback });
+    const seed = bufRef.current!.lastN(targetLookback);
     if (seed.length > 0) {
-      workerRef.current?.postMessage({ type: "navSeed", digits: seed, size: cfg.lookback });
+      workerRef.current?.postMessage({ type: "navSeed", digits: seed, size: targetLookback });
     }
-  }, [cfg.lookback]);
+    if (connected && clientRef.current && bufRef.current!.length < targetLookback) {
+      clientRef.current.subscribeTicks(cfg.symbol, targetLookback);
+    }
+  }, [cfg.lookback, cfg.symbol, connected]);
 
     useEffect(() => {
     workerRef.current?.postMessage({
@@ -829,10 +832,10 @@ export default function DigitsApp() {
   // Symbol switch: wipe every statistic so the new volatility is analysed
   // from a completely fresh state (no cross-instrument contamination).
   useEffect(() => {
-    if (!connected || !clientRef.current) return;
-    resetAnalysis();
-    clientRef.current.subscribeTicks(cfg.symbol, 900);
-  }, [cfg.symbol, connected, resetAnalysis]);
+  if (!connected || !clientRef.current) return;
+  resetAnalysis();
+  clientRef.current.subscribeTicks(cfg.symbol, Math.min(MAX_BUFFER, Math.max(900, cfgRef.current.lookback)));
+}, [cfg.symbol, connected, resetAnalysis]);
 
   const tickKey = totalTicksRef.current;
   // Snapshot the circular byte buffer once per throttled render pass.
