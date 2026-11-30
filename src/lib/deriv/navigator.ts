@@ -695,12 +695,13 @@ export class DigitsEngine {
   private readonly viterbi_pointer = new Int32Array(300);
 
     constructor(bufferSize: number = NAV_BUFFER_SIZE) {
-    const size = Math.round(clamp(bufferSize, 2, 900));
+    const size = Math.round(clamp(bufferSize, 2, 5000));
     this.bufferSize = size;
     this.buffer = new Uint8Array(size);
     
-    this.microWindow = clamp(Math.round(size * 0.2), 3, 20);
-    this.tailWindow = clamp(Math.round(size * 0.15), 3, 15);
+    this.microWindow = Math.max(3, Math.round(size * 0.2));
+    this.tailWindow = Math.max(3, Math.round(size * 0.15));
+
     this.recentWindow = size <= 25 ? 3 : 4;
     this.countWindow = clamp(Math.round(size * 0.12), 3, 12);
 
