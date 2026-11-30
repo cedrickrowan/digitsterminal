@@ -506,9 +506,176 @@ function buildNavRuleHits(
             : `C1 peak @ t+${targetStep} (${pctOf(pMarkovDTarget)} ≥ ${t.landingPct}%)`),
   });
 
-  // 11. Anti-tired freshness (Matches requires FRESH; Differs requires TIRED)
+    // 11. Anti-tired freshness (Matches requires FRESH; Differs requires TIRED)
   const freshnessPass = isDiffers ? !fresh : fresh;
   hits.push({
+    rule: "freshness",
+    label: NAV_RULE_LABELS.freshness,
+    enabled: on("freshness"),
+    pass: freshnessPass,
+    slopeDir: "none",
+    detail: isDiffers
+      ? (!fresh ? "TIRED · differs ok" : "FRESH · suppressed for differs")
+      : (fresh ? "FRESH · anti-tired ok" : "TIRED · suppressed"),
+  });
+
+  // 12. Parity confluence (Matches: aligns with target; Differs: opposite parity >= threshold)
+  const even = target % 2 === 0;
+  const pPar = parity ? (even ? parity.pEven : parity.pOdd) : 0;
+  const pOppPar = parity ? (1 - pPar) : 0;
+  const parityThr = t.parityPct / 100;
+  hits.push({
+    rule: "parity",
+    label: NAV_RULE_LABELS.parity,
+    enabled: on("parity"),
+    pass: !!parity && (isDiffers ? pOppPar >= parityThr : pPar >= parityThr),
+    metric: isDiffers ? pOppPar : pPar,
+    slopeDir: "up",
+    detail: parity
+      ? (isDiffers
+          ? `P(${even ? "ODD" : "EVEN"}) ${pctOf(pOppPar)} ≥ ${t.parityPct}% (against ${target})`
+          : `P(${even ? "EVEN" : "ODD"}) ${pctOf(pPar)} ≥ ${t.parityPct}%`)
+      : "no parity block",
+  });
+
+  // 13. Over/Under barrier confluence (Matches: favors target; Differs: goes against target)
+  let barrierPass = false;
+  let barrierDetail = "no O/U block";
+  let barrierProb = 0;
+  const barrierThr = t.barrierPct / 100;
+  if (ou) {
+    if (isDiffers) {
+      if (target === ou.barrier) {
+        barrierPass = !ou.deadZone;
+        barrierProb = 1 - ou.pTie;
+        barrierDetail = `digit = barrier ${ou.barrier} · differs ok`;
+      } else if (ou.deadZone) {
+        barrierDetail = `dead zone P(tie) ${pctOf(ou.pTie)} ≥ 10%`;
+      } else if (target > ou.barrier) {
+        barrierPass = ou.rec === "UNDER" && ou.pUnder >= barrierThr;
+        barrierProb = ou.pUnder;
+        barrierDetail = `UNDER ${pctOf(ou.pUnder)} ≥ ${t.barrierPct}% (against >${ou.barrier})`;
+      } else {
+        barrierPass = ou.rec === "OVER" && ou.pOver >= barrierThr;
+        barrierProb = ou.pOver;
+        barrierDetail = `OVER ${pctOf(ou.pOver)} ≥ ${t.barrierPct}% (against <${ou.barrier})`;
+      }
+    } else {
+      if (ou.barrier === 0) {
+        barrierPass = target > 0 && ou.rec === "OVER";
+        barrierProb = ou.pOver;
+        barrierDetail = `OVER 0 target ${target > 0 ? "ok" : "losing"}`;
+      } else if (ou.barrier === 9) {
+        barrierPass = target < 9 && ou.rec === "UNDER";
+        barrierProb = ou.pUnder;
+        barrierDetail = `UNDER 9 target ${target < 9 ? "ok" : "losing"}`;
+      } else if (target === ou.barrier) {
+        barrierDetail = `digit = barrier ${ou.barrier} · tie zone`;
+      } else if (ou.deadZone) {
+        barrierDetail = `dead zone P(tie) ${pctOf(ou.pTie)} ≥ 10%`;
+      } else if (target > ou.barrier) {
+        barrierPass = ou.rec === "OVER" && ou.pOver >= barrierThr;
+        barrierProb = ou.pOver;
+        barrierDetail = `OVER ${pctOf(ou.pOver)} ≥ ${t.barrierPct}%`;
+      } else {
+        barrierPass = ou.rec === "UNDER" && ou.pUnder >= barrierThr;
+        barrierProb = ou.pUnder;
+        barrierDetail = `UNDER ${pctOf(ou.pUnder)} ≥ ${t.barrierPct}%`;
+      }
+    }
+  }
+  hits.push({
+    rule: "barrier",
+    label: NAV_RULE_LABELS.barrier,
+    enabled: on("barrier"),
+    pass: barrierPass,
+    metric: barrierProb,
+    slopeDir: "up",
+    detail: barrierDetail,
+  });
+
+  // 14. Low-entropy regime (Matches: H-Z <= max; Differs: H-Z >= max — high-entropy non-locking)
+  hits.push({
+    rule: "lowEntropy",
+    label: NAV_RULE_LABELS.lowEntropy,
+    enabled: on("lowEntropy"),
+    pass: isDiffers ? entropyZ >= t.entropyZMax : entropyZ <= t.entropyZMax,
+    metric: entropyZ,
+    slopeDir: isDiffers ? "up" : "down",
+    detail: isDiffers
+      ? `H-Z ${entropyZ.toFixed(2)} ≥ ${t.entropyZMax} (differs)`
+      : `H-Z ${entropyZ.toFixed(2)} ≤ ${t.entropyZMax}`,
+  });
+
+  // 15. Anti-repeat filter (blocks immediate repeat in both modes)
+  const isRepeat = target === currDigit;
+  hits.push({
+    rule: "antiRepeat",
+    label: NAV_RULE_LABELS.antiRepeat,
+    enabled: on("antiRepeat"),
+    pass: !isRepeat || (!isDiffers && on("pairRun")),
+    slopeDir: "none",
+    detail: isRepeat
+      ? (!isDiffers && on("pairRun") ? "repeat allowed by pairRun" : `repeat blocked (last = ${currDigit})`)
+      : "no repeat ok",
+  });
+
+  // 16. Frequency envelope (Matches: inside [min, max]; Differs: outside [min, max])
+  const inEnvelope = targetFreqPct >= t.frequencyMinPct && targetFreqPct <= t.frequencyMaxPct;
+  hits.push({
+    rule: "frequencyEnvelope",
+    label: NAV_RULE_LABELS.frequencyEnvelope,
+    enabled: on("frequencyEnvelope"),
+    pass: isDiffers ? !inEnvelope : inEnvelope,
+    metric: targetFreqPct,
+    slopeDir: isDiffers ? "down" : "up",
+    detail: isDiffers
+      ? `freq ${targetFreqPct.toFixed(1)}% ∉ [${t.frequencyMinPct}%, ${t.frequencyMaxPct}%] (differs)`
+      : `freq ${targetFreqPct.toFixed(1)}% ∈ [${t.frequencyMinPct}%, ${t.frequencyMaxPct}%]`,
+  });
+
+  // 17. D-step Markov (Matches: >= thr; Differs: <= thr)
+  const markovDPct = pMarkovDTarget * 100;
+  hits.push({
+    rule: "markovD",
+    label: NAV_RULE_LABELS.markovD,
+    enabled: on("markovD"),
+    pass: isDiffers ? markovDPct <= t.markovDPct : markovDPct >= t.markovDPct,
+    metric: markovDPct,
+    slopeDir: isDiffers ? "down" : "up",
+    detail: isDiffers
+      ? `M^D ${markovDPct.toFixed(1)}% ≤ ${t.markovDPct}% (differs)`
+      : `M^D ${markovDPct.toFixed(1)}% ≥ ${t.markovDPct}%`,
+  });
+
+  // 18. Hurst Exponent Non-Randomness Filter (Matches: |H - 0.5| >= edge; Differs: |H - 0.5| <= edge)
+  const hurstEdge = Math.abs(hurstH - 0.5);
+  const minEdge = t.hurstMinEdge ?? 0.05;
+  const regimeTag = hurstH > 0.5 ? "persistent" : hurstH < 0.5 ? "mean-rev" : "noise";
+  hits.push({
+    rule: "hurstFilter",
+    label: NAV_RULE_LABELS.hurstFilter,
+    enabled: on("hurstFilter"),
+    pass: isDiffers ? hurstEdge <= minEdge : hurstEdge >= minEdge,
+    metric: hurstEdge,
+    slopeDir: isDiffers ? "down" : "up",
+    detail: isDiffers
+      ? `H=${hurstH.toFixed(2)} (${regimeTag} · |Δ|=${hurstEdge.toFixed(2)} ≤ ${minEdge.toFixed(2)} differs)`
+      : `H=${hurstH.toFixed(2)} (${regimeTag} · |Δ|=${hurstEdge.toFixed(2)} ≥ ${minEdge.toFixed(2)})`,
+  });
+
+  // 19. Lorenz Attractor Wing Stability (blocks chaotic x=0 wing-flip ticks in both modes)
+  hits.push({
+    rule: "lorenzStable",
+    label: NAV_RULE_LABELS.lorenzStable,
+    enabled: on("lorenzStable"),
+    pass: !lorenzFlip,
+    slopeDir: "none",
+    detail: lorenzFlip ? "wing flip · regime shift" : `${lorenzWing} wing · stable`,
+  });
+
+  return hits;
+}
 
 const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
 
@@ -1584,13 +1751,16 @@ export class DigitsEngine {
       lorenzFlip,
     );
 
-    // Push master confluence feedback into your panel UI list
+        // Push master confluence feedback into your panel UI list (inverted for Differs)
+    const macroOppPass = !parityMatch && !zoneMatch;
     navRuleHits.push({
       rule: "macroConfluence",
       label: NAV_RULE_LABELS.macroConfluence,
       enabled: !!input.navRules?.macroConfluence,
-      pass: macroConfluencePass,
-      detail: `Parity:${parityMatch ? "✓" : "✗"} Zone:${zoneMatch ? "✓" : "✗"} (Target ${targetDigit})`,
+      pass: market === "differs" ? macroOppPass : macroConfluencePass,
+      detail: market === "differs"
+        ? `Against Parity:${!parityMatch ? "✓" : "✗"} Zone:${!zoneMatch ? "✓" : "✗"} (Differs ${targetDigit})`
+        : `Parity:${parityMatch ? "✓" : "✗"} Zone:${zoneMatch ? "✓" : "✗"} (Target ${targetDigit})`,
     });
 
     const matchesReady =
@@ -1703,12 +1873,17 @@ export class DigitsEngine {
         if (this.buffer[i] === targetDigit) burstCount5++;
       }
 
+      const futureTicksClear = contractProbs.every((cp) => cp.prob <= differsCeiling);
       const differsMathReady =
         currLanding <= differsCeiling &&
+        futureTicksClear &&
         targetColdGap >= differsColdGapMin &&
         burstCount5 < 2 &&
         differsStrictlyFalling;
-      const combinedDiffersReady = differsMathReady && (selectedCount === 0 || allSelectedPass) && sessionEdgePass;
+      const combinedDiffersReady =
+        differsMathReady &&
+        (selectedCount === 0 || (allSelectedPass && allRulesIncreasing)) &&
+        sessionEdgePass;
       if (combinedDiffersReady) alertDecision = "READY / MANUAL ALERT";
       else alertDecision = "HOLD / RULES NOT MET";
     } else if (market === "overunder" || market === "evenodd" || market === "risefall") {
