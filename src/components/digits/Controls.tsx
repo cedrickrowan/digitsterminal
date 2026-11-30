@@ -98,17 +98,17 @@ function ControlsImpl({ cfg, onChange, connected, onConnect, onDisconnect, armed
             ))}
           </select>
         </label>
-        <label className="flex flex-col gap-1">
-          <span className="text-muted-foreground">Lookback (×3, 3-900)</span>
+     <label className="flex flex-col gap-1">
+          <span className="text-muted-foreground">Lookback (×3, 3-5000)</span>
           <div className="flex gap-1">
             <input
-  type="number" min={3} max={900} step={1}
+  type="number" min={3} max={5000} step={1}
   className="w-16 rounded border border-input bg-background px-2 py-1.5 font-mono"
   value={cfg.lookback}
   onChange={(e) => {
     const val = Number(e.target.value);
     if (Number.isFinite(val) && val > 0) {
-      onChange({ lookback: Math.min(900, Math.max(3, val)) });
+      onChange({ lookback: Math.min(5000, Math.max(3, val)) });
     }
   }}
 />
