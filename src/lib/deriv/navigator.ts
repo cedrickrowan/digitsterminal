@@ -287,64 +287,80 @@ function buildNavRuleHits(
 ): NavRuleHit[] {
   const t = thr ?? NAV_THRESHOLDS_DEFAULT;
   const on = (k: keyof NavRuleToggles) => !!rules?.[k];
+  const isDiffers = market === "differs";
   const hits: NavRuleHit[] = [];
 
   // ==================== 7 LEGACY RULES ====================
-    // 1. Ensemble Bayesian fusion
+  // 1. Ensemble Bayesian fusion (Matches: topDigit === target; Differs: topDigit !== target & suppressed)
   const ens = win.length >= 10 ? ensemblePredict(win, duration) : null;
   const ensConfPct = ens ? ens.confidence * 100 : 0;
-  const ensPass = !!ens && ens.topDigit === target && ensConfPct > (t.triggerEnsembleAbove ?? 22);
+  const ensTargetPct = ens ? (ens.posterior[target] ?? 0.1) * 100 : 10;
+  const ensPass = isDiffers
+    ? (!!ens && ens.topDigit !== target && ensTargetPct <= (t.triggerEnsembleAbove ?? 22))
+    : (!!ens && ens.topDigit === target && ensConfPct > (t.triggerEnsembleAbove ?? 22));
   hits.push({
     rule: "ensemble",
     label: NAV_RULE_LABELS.ensemble,
     enabled: on("ensemble"),
     pass: ensPass,
-    metric: ensConfPct,
-    slopeDir: "up",
-    detail: ens
-      ? `→${ens.topDigit} ${ensConfPct.toFixed(0)}% > ${t.triggerEnsembleAbove}%`
-      : "insufficient history",
+    metric: isDiffers ? ensTargetPct : ensConfPct,
+    slopeDir: isDiffers ? "down" : "up",
+    detail: !ens
+      ? "insufficient history"
+      : isDiffers
+        ? `→${ens.topDigit}≠${target} (P=${ensTargetPct.toFixed(0)}% ≤ ${t.triggerEnsembleAbove}%)`
+        : `→${ens.topDigit} ${ensConfPct.toFixed(0)}% > ${t.triggerEnsembleAbove}%`,
   });
 
   // 2. 1-step Markov transition P(target | currDigit)
   const pMarkov1Pct = pMarkov1Target * 100;
+  const m1Thr = t.triggerMarkovAbove ?? 18;
   hits.push({
     rule: "markov",
     label: NAV_RULE_LABELS.markov,
     enabled: on("markov"),
-    pass: pMarkov1Pct > (t.triggerMarkovAbove ?? 18),
+    pass: isDiffers ? pMarkov1Pct <= m1Thr : pMarkov1Pct > m1Thr,
     metric: pMarkov1Pct,
-    slopeDir: "up",
-    detail: `P(${target}|${currDigit})=${pMarkov1Pct.toFixed(0)}% > ${t.triggerMarkovAbove}%`,
+    slopeDir: isDiffers ? "down" : "up",
+    detail: isDiffers
+      ? `P(${target}|${currDigit})=${pMarkov1Pct.toFixed(0)}% ≤ ${m1Thr}% (differs)`
+      : `P(${target}|${currDigit})=${pMarkov1Pct.toFixed(0)}% > ${m1Thr}%`,
   });
 
-  // 3. Trailing streak of target digit
+  // 3. Trailing streak of target digit (Matches: streak >= thr; Differs: no active streak of target)
   const stk = tailStreak(win);
   const stkLen = stk.digit === target ? stk.len : 0;
-  const stkPass = stk.digit === target && stk.len >= (t.triggerStreak ?? 3);
+  const stkPass = isDiffers
+    ? stk.digit !== target
+    : (stk.digit === target && stk.len >= (t.triggerStreak ?? 3));
   hits.push({
     rule: "streak",
     label: NAV_RULE_LABELS.streak,
     enabled: on("streak"),
     pass: stkPass,
     metric: stkLen,
-    slopeDir: "up",
-    detail: stk.digit === target ? `${stk.len}×${stk.digit} ≥ ${t.triggerStreak}` : `streak=0 (last=${currDigit})`,
+    slopeDir: isDiffers ? "down" : "up",
+    detail: isDiffers
+      ? (stk.digit !== target ? `no ${target}-streak (last=${currDigit})` : `blocked: ${stk.len}×${target} streak`)
+      : (stk.digit === target ? `${stk.len}×${stk.digit} ≥ ${t.triggerStreak}` : `streak=0 (last=${currDigit})`),
   });
 
-  // 4. Frequency below threshold (reversion — strengthens as frequency drops)
+  // 4. Frequency threshold (Matches: freq < thr; Differs: freq > thr — cooling over-represented digit)
   const targetFreqPct = bufferSize > 0 ? (targetFreq / bufferSize) * 100 : 10;
+  const probThr = t.triggerProbBelow ?? 8;
   hits.push({
     rule: "prob",
     label: NAV_RULE_LABELS.prob,
     enabled: on("prob"),
-    pass: targetFreqPct < (t.triggerProbBelow ?? 8),
+    pass: isDiffers ? targetFreqPct > probThr : targetFreqPct < probThr,
     metric: targetFreqPct,
     slopeDir: "down",
-    detail: `freq ${targetFreqPct.toFixed(1)}% < ${t.triggerProbBelow}%`,
+    detail: isDiffers
+      ? `freq ${targetFreqPct.toFixed(1)}% > ${probThr}% (differs)`
+      : `freq ${targetFreqPct.toFixed(1)}% < ${probThr}%`,
   });
 
-   // 5. Sequence followup across bot contract stride (C1..Max Contracts, skipping Bot Jump ticks)
+  // 5. Sequence followup across bot contract stride
   const entryDelay = Math.max(0, Number(t.entryDelayTicks ?? 1));
   const jumpTicks = Math.max(0, Number(t.botJumpTicks ?? 3));
   const maxRuns = Math.min(20, Math.max(1, Math.floor(Number(t.maxContracts ?? 5))));
@@ -380,69 +396,84 @@ function buildNavRuleHits(
     }
   }
 
+  const seqThr = t.triggerSequenceAbove ?? 20;
   hits.push({
     rule: "sequence",
     label: NAV_RULE_LABELS.sequence,
     enabled: on("sequence"),
-    pass: strideSamples > 0 && bestPSeq > (t.triggerSequenceAbove ?? 20),
+    pass: isDiffers
+      ? (strideSamples === 0 || bestPSeq <= seqThr)
+      : (strideSamples > 0 && bestPSeq > seqThr),
     metric: bestPSeq,
-    slopeDir: "up",
-    detail: jumpTicks > 0 && maxRuns > 1
-      ? `[${bestSeq.pattern.join("")}]→+${bestStep} ${bestPSeq.toFixed(0)}% (${strideHits}/${strideSamples} runs) > ${t.triggerSequenceAbove}%`
-      : `[${bestSeq.pattern.join("")}]→+${bestStep} ${bestPSeq.toFixed(0)}% > ${t.triggerSequenceAbove}%`,
+    slopeDir: isDiffers ? "down" : "up",
+    detail: isDiffers
+      ? `[${bestSeq.pattern.join("")}]→+${bestStep} ${bestPSeq.toFixed(0)}% ≤ ${seqThr}% (differs)`
+      : (jumpTicks > 0 && maxRuns > 1
+          ? `[${bestSeq.pattern.join("")}]→+${bestStep} ${bestPSeq.toFixed(0)}% (${strideHits}/${strideSamples} runs) > ${seqThr}%`
+          : `[${bestSeq.pattern.join("")}]→+${bestStep} ${bestPSeq.toFixed(0)}% > ${seqThr}%`),
   });
- 
-  // 6. Cold probability based on gap since last appearance (strengthens as cold P drops)
+
+  // 6. Cold probability based on gap since last appearance (Matches: < thr; Differs: >= thr)
   const g = gapsSinceLast(win)[target] ?? bufferSize;
   const pCold = coldProb(g) * 100;
+  const coldThr = t.triggerColdProbBelow ?? 10;
   hits.push({
     rule: "cold",
     label: NAV_RULE_LABELS.cold,
     enabled: on("cold"),
-    pass: pCold < (t.triggerColdProbBelow ?? 10),
+    pass: isDiffers ? pCold >= coldThr : pCold < coldThr,
     metric: pCold,
-    slopeDir: "down",
-    detail: `gap=${g} P=${pCold.toFixed(1)}% < ${t.triggerColdProbBelow}%`,
+    slopeDir: isDiffers ? "up" : "down",
+    detail: isDiffers
+      ? `gap=${g} P=${pCold.toFixed(1)}% ≥ ${coldThr}% (differs)`
+      : `gap=${g} P=${pCold.toFixed(1)}% < ${coldThr}%`,
   });
 
-  // 7. Frequency deviation from 10% (|Δ| > min)
+  // 7. Frequency deviation from 10% (Matches: |Δ| > thr; Differs: |Δ| <= thr)
   const devPct = Math.abs(targetFreqPct - 10);
+  const devThr = t.triggerDeviationPct ?? 4;
   hits.push({
     rule: "deviation",
     label: NAV_RULE_LABELS.deviation,
     enabled: on("deviation"),
-    pass: devPct > (t.triggerDeviationPct ?? 4),
+    pass: isDiffers ? devPct <= devThr : devPct > devThr,
     metric: devPct,
-    slopeDir: "up",
-    detail: `|Δ|=${devPct.toFixed(1)}% > ${t.triggerDeviationPct}%`,
+    slopeDir: isDiffers ? "down" : "up",
+    detail: isDiffers
+      ? `|Δ|=${devPct.toFixed(1)}% ≤ ${devThr}% (differs)`
+      : `|Δ|=${devPct.toFixed(1)}% > ${devThr}%`,
   });
 
   // ==================== 11 NAVIGATOR RULES ====================
-  // 8. Multi-hit >= 2 in horizon
+  // 8. Multi-hit >= 2 in horizon (Matches: >= thr; Differs: <= thr)
   const mHit = tm ? tm.multiHitProb * 100 : 0;
   const mHitThr = t.multiHitPct ?? 7;
   hits.push({
     rule: "multiHit",
     label: `Multi-hit ≥ 2 (${duration})`,
     enabled: on("multiHit"),
-    pass: duration < 2 ? false : mHit >= mHitThr,
+    pass: isDiffers ? mHit <= mHitThr : (duration < 2 ? false : mHit >= mHitThr),
     metric: mHit,
-    slopeDir: "up",
-    detail: duration < 2 ? `Impossible (D < 2)` : `≥ ${mHitThr}% (Live: ${mHit.toFixed(1)}%)`,
+    slopeDir: isDiffers ? "down" : "up",
+    detail: isDiffers
+      ? `differs ≤ ${mHitThr}% (Live: ${mHit.toFixed(1)}%)`
+      : (duration < 2 ? `Impossible (D < 2)` : `≥ ${mHitThr}% (Live: ${mHit.toFixed(1)}%)`),
   });
 
-  // 9. Adjacent pair inside horizon
+  // 9. Adjacent pair inside horizon (Matches: >= thr; Differs: <= thr)
   hits.push({
     rule: "pairRun",
     label: NAV_RULE_LABELS.pairRun,
     enabled: on("pairRun"),
-    pass: tm.pairProb >= t.pairRunPct / 100,
+    pass: isDiffers ? tm.pairProb <= t.pairRunPct / 100 : tm.pairProb >= t.pairRunPct / 100,
     metric: tm.pairProb,
-    slopeDir: "up",
-    detail: `pair ${pctOf(tm.pairProb)} ≥ ${t.pairRunPct}%`,
+    slopeDir: isDiffers ? "down" : "up",
+    detail: isDiffers
+      ? `pair ${pctOf(tm.pairProb)} ≤ ${t.pairRunPct}% (differs)`
+      : `pair ${pctOf(tm.pairProb)} ≥ ${t.pairRunPct}%`,
   });
 
-   // 10. Exact Multi-Contract Settlement Peak (Contract 1 vs Contracts 2..4, skipping Bot Jump ticks)
+  // 10. Exact Multi-Contract Settlement (Matches: C1 peak >= thr; Differs: C1 & all future contracts <= thr)
   const delayTicks = Math.max(0, Number(t.entryDelayTicks ?? 1));
   const targetStep = delayTicks + duration;
   const notEarly = delayTicks === 0 || pMarkovDTarget >= pMarkov1Target;
@@ -455,156 +486,29 @@ function buildNavRuleHits(
     }
   }
   const notLate = strongerLaterContract === null;
+  const landingThr = t.landingPct / 100;
+  const allFutureSuppressed = contractProbs.every((cp) => cp.prob <= landingThr);
   hits.push({
     rule: "landing",
     label: NAV_RULE_LABELS.landing,
     enabled: on("landing"),
-    pass: notEarly && notLate && pMarkovDTarget >= t.landingPct / 100,
+    pass: isDiffers ? (pMarkovDTarget <= landingThr && allFutureSuppressed) : (notEarly && notLate && pMarkovDTarget >= landingThr),
     metric: pMarkovDTarget,
-    slopeDir: "up",
-    detail: !notEarly
-      ? `blocked: delay t+${delayTicks} (${pctOf(pMarkov1Target)}) > C1 @ t+${targetStep}`
-      : strongerLaterContract
-        ? `blocked: C${strongerLaterContract.idx} @ t+${strongerLaterContract.step} (${pctOf(strongerLaterContract.prob)}) > C1 @ t+${targetStep}`
-        : `C1 peak @ t+${targetStep} (${pctOf(pMarkovDTarget)} ≥ ${t.landingPct}%)`,
+    slopeDir: isDiffers ? "down" : "up",
+    detail: isDiffers
+      ? (allFutureSuppressed
+          ? `differs suppressed @ t+${targetStep} (${pctOf(pMarkovDTarget)} ≤ ${t.landingPct}%)`
+          : `blocked: future contract > ${t.landingPct}%`)
+      : (!notEarly
+          ? `blocked: delay t+${delayTicks} (${pctOf(pMarkov1Target)}) > C1 @ t+${targetStep}`
+          : strongerLaterContract
+            ? `blocked: C${strongerLaterContract.idx} @ t+${strongerLaterContract.step} (${pctOf(strongerLaterContract.prob)}) > C1 @ t+${targetStep}`
+            : `C1 peak @ t+${targetStep} (${pctOf(pMarkovDTarget)} ≥ ${t.landingPct}%)`),
   });
- 
-    // 11. Anti-tired freshness (Matches requires FRESH; Differs requires TIRED on the spot)
-  const freshnessPass = market === "differs" ? !fresh : fresh;
+
+  // 11. Anti-tired freshness (Matches requires FRESH; Differs requires TIRED)
+  const freshnessPass = isDiffers ? !fresh : fresh;
   hits.push({
-    rule: "freshness",
-    label: NAV_RULE_LABELS.freshness,
-    enabled: on("freshness"),
-    pass: freshnessPass,
-    slopeDir: "none",
-    detail: market === "differs"
-      ? (!fresh ? "TIRED · differs ok" : "FRESH · suppressed for differs")
-      : (fresh ? "FRESH · anti-tired ok" : "TIRED · suppressed"),
-  });
-
-  // 12. Parity confluence
-  const even = target % 2 === 0;
-  const pPar = parity ? (even ? parity.pEven : parity.pOdd) : 0;
-  hits.push({
-    rule: "parity",
-    label: NAV_RULE_LABELS.parity,
-    enabled: on("parity"),
-    pass: !!parity && pPar >= t.parityPct / 100,
-    metric: pPar,
-    slopeDir: "up",
-    detail: parity
-      ? `P(${even ? "EVEN" : "ODD"}) ${pctOf(pPar)} ≥ ${t.parityPct}%`
-      : "no parity block",
-  });
-
-  // 13. Over/Under barrier confluence
-  let barrierPass = false;
-  let barrierDetail = "no O/U block";
-  let barrierProb = 0;
-  if (ou) {
-    if (ou.barrier === 0) {
-      barrierPass = target > 0 && ou.rec === "OVER";
-      barrierProb = ou.pOver;
-      barrierDetail = `OVER 0 target ${target > 0 ? "ok" : "losing"}`;
-    } else if (ou.barrier === 9) {
-      barrierPass = target < 9 && ou.rec === "UNDER";
-      barrierProb = ou.pUnder;
-      barrierDetail = `UNDER 9 target ${target < 9 ? "ok" : "losing"}`;
-    } else if (target === ou.barrier) {
-      barrierDetail = `digit = barrier ${ou.barrier} · tie zone`;
-    } else if (ou.deadZone) {
-      barrierDetail = `dead zone P(tie) ${pctOf(ou.pTie)} ≥ 10%`;
-    } else if (target > ou.barrier) {
-      barrierPass = ou.rec === "OVER" && ou.pOver >= t.barrierPct / 100;
-      barrierProb = ou.pOver;
-      barrierDetail = `OVER ${pctOf(ou.pOver)} ≥ ${t.barrierPct}%`;
-    } else {
-      barrierPass = ou.rec === "UNDER" && ou.pUnder >= t.barrierPct / 100;
-      barrierProb = ou.pUnder;
-      barrierDetail = `UNDER ${pctOf(ou.pUnder)} ≥ ${t.barrierPct}%`;
-    }
-  }
-  hits.push({
-    rule: "barrier",
-    label: NAV_RULE_LABELS.barrier,
-    enabled: on("barrier"),
-    pass: barrierPass,
-    metric: barrierProb,
-    slopeDir: "up",
-    detail: barrierDetail,
-  });
-
-  // 14. Low-entropy regime (strengthens as entropy Z drops)
-  hits.push({
-    rule: "lowEntropy",
-    label: NAV_RULE_LABELS.lowEntropy,
-    enabled: on("lowEntropy"),
-    pass: entropyZ <= t.entropyZMax,
-    metric: entropyZ,
-    slopeDir: "down",
-    detail: `H-Z ${entropyZ.toFixed(2)} ≤ ${t.entropyZMax}`,
-  });
-
-  // 15. Anti-repeat filter (binary gate)
-  const isRepeat = target === currDigit;
-  hits.push({
-    rule: "antiRepeat",
-    label: NAV_RULE_LABELS.antiRepeat,
-    enabled: on("antiRepeat"),
-    pass: !isRepeat || on("pairRun"),
-    slopeDir: "none",
-    detail: isRepeat ? (on("pairRun") ? "repeat allowed by pairRun" : `repeat blocked (last = ${currDigit})`) : "no repeat ok",
-  });
-
-  // 16. Frequency envelope
-  hits.push({
-    rule: "frequencyEnvelope",
-    label: NAV_RULE_LABELS.frequencyEnvelope,
-    enabled: on("frequencyEnvelope"),
-    pass: targetFreqPct >= t.frequencyMinPct && targetFreqPct <= t.frequencyMaxPct,
-    metric: targetFreqPct,
-    slopeDir: "up",
-    detail: `freq ${targetFreqPct.toFixed(1)}% ∈ [${t.frequencyMinPct}%, ${t.frequencyMaxPct}%]`,
-  });
-
-  // 17. D-step Markov
-  const markovDPct = pMarkovDTarget * 100;
-  hits.push({
-    rule: "markovD",
-    label: NAV_RULE_LABELS.markovD,
-    enabled: on("markovD"),
-    pass: markovDPct >= t.markovDPct,
-    metric: markovDPct,
-    slopeDir: "up",
-    detail: `M^D ${markovDPct.toFixed(1)}% ≥ ${t.markovDPct}%`,
-  });
-
-  // 18. Hurst Exponent Non-Randomness Filter
-  const hurstEdge = Math.abs(hurstH - 0.5);
-  const minEdge = t.hurstMinEdge ?? 0.05;
-  const regimeTag = hurstH > 0.5 ? "persistent" : hurstH < 0.5 ? "mean-rev" : "noise";
-    hits.push({
-    rule: "hurstFilter",
-    label: NAV_RULE_LABELS.hurstFilter,
-    enabled: on("hurstFilter"),
-    pass: hurstEdge >= minEdge,
-    metric: hurstEdge,
-    slopeDir: "up",
-    detail: `H=${hurstH.toFixed(2)} (${regimeTag} · |Δ|=${hurstEdge.toFixed(2)} ≥ ${minEdge.toFixed(2)})`,
-  });
-
-  // 19. Lorenz Attractor Wing Stability (binary gate — blocks chaotic x=0 wing-flip ticks)
-  hits.push({
-    rule: "lorenzStable",
-    label: NAV_RULE_LABELS.lorenzStable,
-    enabled: on("lorenzStable"),
-    pass: !lorenzFlip,
-    slopeDir: "none",
-    detail: lorenzFlip ? "wing flip · regime shift" : `${lorenzWing} wing · stable`,
-  });
-
-  return hits;
-}
 
 const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
 
