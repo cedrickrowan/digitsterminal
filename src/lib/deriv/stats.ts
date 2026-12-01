@@ -346,17 +346,60 @@ export function poissonVarianceFilter(
   return { lambdaPerTick, pZero, pGtTwo, multiplier };
 }
 
-// Ensemble: weighted mix of frequency reversion + Markov 1st + Markov 2nd,
-// scaled by the Poisson variance filter as a structural multiplier.
+function matMul10(A: number[][], B: number[][]): number[][] {
+  const out: number[][] = Array.from({ length: 10 }, () => new Array(10).fill(0));
+  for (let i = 0; i < 10; i++) {
+    for (let k = 0; k < 10; k++) {
+      const aik = A[i][k];
+      if (aik === 0) continue;
+      for (let j = 0; j < 10; j++) {
+        out[i][j] += aik * B[k][j];
+      }
+    }
+  }
+  return out;
+}
+
+function matPow10(base: number[][], steps: number): number[][] {
+  let res: number[][] = Array.from({ length: 10 }, (_, i) =>
+    Array.from({ length: 10 }, (__, j) => (i === j ? 1 : 0)),
+  );
+  let cur = base;
+  let p = Math.max(1, Math.floor(steps));
+  while (p > 0) {
+    if (p % 2 === 1) res = matMul10(res, cur);
+    p = Math.floor(p / 2);
+    if (p > 0) cur = matMul10(cur, cur);
+  }
+  return res;
+}
+
+// Ensemble: weighted mix of frequency reversion + horizon-projected Markov 1st + smoothed Markov 2nd,
+// scaled by the Lookback-matched Poisson variance filter.
 export function ensemblePredict(window: number[], contractTicks = 4): Ensemble {
   const n = window.length;
+  const activeLookback = Math.max(10, n);
+  const horizon = Math.max(1, Math.floor(contractTicks));
   const freq = frequencies(window);
   const freqRev = freqReversion(freq, n);
-  const mk1m = markov1(window);
+
+  // Laplace-smoothed 1-step transition matrix raised to exact settlement horizon
+  const smoothM1: number[][] = Array.from({ length: 10 }, () => new Array(10).fill(1));
+  for (let i = 0; i < n - 1; i++) {
+    smoothM1[window[i]][window[i + 1]] += 1;
+  }
+  for (let r = 0; r < 10; r++) {
+    const s = smoothM1[r].reduce((a, b) => a + b, 0);
+    for (let c = 0; c < 10; c++) smoothM1[r][c] /= s;
+  }
+  const mHorizon = horizon > 1 ? matPow10(smoothM1, horizon) : smoothM1;
+
   const last = n ? window[n - 1] : 0;
   const prev = n > 1 ? window[n - 2] : last;
-  const mk1Row = mk1m[last] && mk1m[last].some((x) => x > 0) ? mk1m[last] : new Array(10).fill(0.1);
-  const mk2 = markov2(window).dist(prev, last);
+  const mk1Row = mHorizon[last] ?? new Array(10).fill(0.1);
+  const rawMk2 = markov2(window).dist(prev, last);
+  // Blend 2nd-order empirical distribution with uniform prior (80/20) to prevent zero-count collapse
+  const mk2 = rawMk2.map((p) => 0.8 * p + 0.2 * 0.1);
 
   const eps = 1e-3;
   const fused = new Array(10);
@@ -364,10 +407,10 @@ export function ensemblePredict(window: number[], contractTicks = 4): Ensemble {
     const lf = Math.log(freqRev[i] + eps);
     const l1 = Math.log(mk1Row[i] + eps);
     const l2 = Math.log(mk2[i] + eps);
-    fused[i] = Math.exp(0.25 * lf + 0.4 * l1 + 0.35 * l2);
+    fused[i] = Math.exp(0.25 * lf + 0.45 * l1 + 0.30 * l2);
   }
 
-  const pois = poissonVarianceFilter(window, contractTicks, 50);
+  const pois = poissonVarianceFilter(window, horizon, activeLookback);
   const scaled = fused.map((v, i) => v * pois.multiplier[i]);
   const posterior = normalize(scaled);
 
@@ -379,8 +422,8 @@ export function ensemblePredict(window: number[], contractTicks = 4): Ensemble {
     confidence: posterior[topDigit],
     components: { freqRev, mk1: mk1Row, mk2, poisson: pois.multiplier },
     poisson: {
-      lookback: 50,
-      contractTicks,
+      lookback: activeLookback,
+      contractTicks: horizon,
       lambdaPerTick: pois.lambdaPerTick,
       pZero: pois.pZero,
       pGtTwo: pois.pGtTwo,
