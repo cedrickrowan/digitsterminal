@@ -539,7 +539,7 @@ function buildNavRuleHits(
       : "no parity block",
   });
 
-  // 13. Over/Under barrier confluence (Matches: favors target; Differs: goes against target)
+    // 13. Over/Under barrier confluence (Matches: favors target; Differs: goes against target)
   let barrierPass = false;
   let barrierDetail = "no O/U block";
   let barrierProb = 0;
@@ -553,33 +553,33 @@ function buildNavRuleHits(
       } else if (ou.deadZone) {
         barrierDetail = `dead zone P(tie) ${pctOf(ou.pTie)} ≥ 10%`;
       } else if (target > ou.barrier) {
-        barrierPass = ou.rec === "UNDER" && ou.pUnder >= barrierThr;
+        barrierPass = ou.pUnder >= barrierThr;
         barrierProb = ou.pUnder;
         barrierDetail = `UNDER ${pctOf(ou.pUnder)} ≥ ${t.barrierPct}% (against >${ou.barrier})`;
       } else {
-        barrierPass = ou.rec === "OVER" && ou.pOver >= barrierThr;
+        barrierPass = ou.pOver >= barrierThr;
         barrierProb = ou.pOver;
         barrierDetail = `OVER ${pctOf(ou.pOver)} ≥ ${t.barrierPct}% (against <${ou.barrier})`;
       }
     } else {
       if (ou.barrier === 0) {
-        barrierPass = target > 0 && ou.rec === "OVER";
+        barrierPass = target > 0 && !ou.deadZone && ou.pOver >= barrierThr;
         barrierProb = ou.pOver;
-        barrierDetail = `OVER 0 target ${target > 0 ? "ok" : "losing"}`;
+        barrierDetail = `OVER 0 ${pctOf(ou.pOver)} target ${target > 0 ? "ok" : "losing"}`;
       } else if (ou.barrier === 9) {
-        barrierPass = target < 9 && ou.rec === "UNDER";
+        barrierPass = target < 9 && !ou.deadZone && ou.pUnder >= barrierThr;
         barrierProb = ou.pUnder;
-        barrierDetail = `UNDER 9 target ${target < 9 ? "ok" : "losing"}`;
+        barrierDetail = `UNDER 9 ${pctOf(ou.pUnder)} target ${target < 9 ? "ok" : "losing"}`;
       } else if (target === ou.barrier) {
         barrierDetail = `digit = barrier ${ou.barrier} · tie zone`;
       } else if (ou.deadZone) {
         barrierDetail = `dead zone P(tie) ${pctOf(ou.pTie)} ≥ 10%`;
       } else if (target > ou.barrier) {
-        barrierPass = ou.rec === "OVER" && ou.pOver >= barrierThr;
+        barrierPass = ou.pOver >= barrierThr;
         barrierProb = ou.pOver;
         barrierDetail = `OVER ${pctOf(ou.pOver)} ≥ ${t.barrierPct}%`;
       } else {
-        barrierPass = ou.rec === "UNDER" && ou.pUnder >= barrierThr;
+        barrierPass = ou.pUnder >= barrierThr;
         barrierProb = ou.pUnder;
         barrierDetail = `UNDER ${pctOf(ou.pUnder)} ≥ ${t.barrierPct}%`;
       }
