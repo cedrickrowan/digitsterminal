@@ -290,9 +290,10 @@ function buildNavRuleHits(
   const isDiffers = market === "differs";
   const hits: NavRuleHit[] = [];
 
-  // ==================== 7 LEGACY RULES ====================
-  // 1. Ensemble Bayesian fusion (Matches: topDigit === target; Differs: topDigit !== target & suppressed)
-  const ens = win.length >= 10 ? ensemblePredict(win, duration) : null;
+    // ==================== 7 LEGACY RULES ====================
+  // 1. Ensemble Bayesian fusion evaluated at exact settlement horizon (entryDelay + duration)
+  const ensHorizon = Math.max(0, Number(t.entryDelayTicks ?? 1)) + Math.max(1, duration);
+  const ens = win.length >= 10 ? ensemblePredict(win, ensHorizon) : null;
   const ensConfPct = ens ? ens.confidence * 100 : 0;
   const ensTargetPct = ens ? (ens.posterior[target] ?? 0.1) * 100 : 10;
   const ensPass = isDiffers
