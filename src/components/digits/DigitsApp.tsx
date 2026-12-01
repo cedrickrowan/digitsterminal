@@ -369,7 +369,8 @@ export default function DigitsApp() {
           navReadyAtRef.current = performance.now();
           alertTickIdRef.current = nav?.tickId ?? 0;
           navWasReadyRef.current = true;
-          if (armedRef.current && feedSafe) {
+          const isAlertAudioMarket = currentCfg.market === "matches" || currentCfg.market === "differs";
+          if (armedRef.current && feedSafe && isAlertAudioMarket) {
             cancelLeadUpFire();
             beep();
             setFlash(true);
@@ -417,6 +418,7 @@ export default function DigitsApp() {
                 reason: `${currentCfg.mode.toUpperCase()} · ${nav!.marketAction || currentCfg.market} · edge ${(nav!.marketEdge * 100).toFixed(1)}%`,
                 predicted: nav!.navTargetDigit,
                 market: currentCfg.market,
+                side: nav!.marketAction || side,
                 expected: nav!.marketRecProb,
                 mode: currentCfg.mode,
                 pip: clientRef.current?.getPipSize() ?? decimalsForSymbol(currentCfg.symbol),
