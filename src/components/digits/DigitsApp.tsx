@@ -419,6 +419,7 @@ export default function DigitsApp() {
                 market: currentCfg.market,
                 expected: nav!.marketRecProb,
                 mode: currentCfg.mode,
+                pip: clientRef.current?.getPipSize() ?? decimalsForSymbol(currentCfg.symbol),
                 entryPrice,
                 entryTick: totalTicksRef.current,
               },
@@ -604,11 +605,11 @@ export default function DigitsApp() {
     pushSignal({ ...sig, entryPrice, entryTick: totalTicksRef.current });
   }, [pushSignal, scheduleLeadUpFire]);
 
-      const resolveSims = useCallback((latestDigit: number) => {
+    const resolveSims = useCallback((latestDigit: number) => {
     const idx = totalTicksRef.current;
     const latestPrice = lastPriceRef.current;
     const remaining: typeof pendingSimRef.current = [];
-    const resolved: Array<{ id: number; result: "win" | "loss"; digit: number }> = [];
+    const resolved: Array<{ id: number; result: "win" | "loss"; digit: number; exitPrice: number; exitTick: number }> = [];
 
     for (const p of pendingSimRef.current) {
       if (p.checkTicks.length === 0) continue;
@@ -629,11 +630,11 @@ export default function DigitsApp() {
 
         const restTicks = p.checkTicks.slice(1);
         if (hit) {
-          resolved.push({ id: p.id, result: "win", digit: latestDigit });
+          resolved.push({ id: p.id, result: "win", digit: latestDigit, exitPrice: latestPrice, exitTick: idx });
           setMatched(true);
           setOpenEntry(null);
         } else if (restTicks.length === 0) {
-          resolved.push({ id: p.id, result: "loss", digit: latestDigit });
+          resolved.push({ id: p.id, result: "loss", digit: latestDigit, exitPrice: latestPrice, exitTick: idx });
           setOpenEntry(null);
         } else {
           remaining.push({ ...p, checkTicks: restTicks });
@@ -648,7 +649,9 @@ export default function DigitsApp() {
       setSignals((prev) =>
         prev.map((s) => {
           const r = resolved.find((x) => x.id === s.id);
-          return r ? { ...s, resolvedDigit: r.digit, result: r.result } : s;
+          return r
+            ? { ...s, resolvedDigit: r.digit, exitPrice: r.exitPrice, exitTick: r.exitTick, result: r.result }
+            : s;
         }),
       );
     }
