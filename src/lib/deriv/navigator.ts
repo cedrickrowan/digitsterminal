@@ -446,20 +446,21 @@ function buildNavRuleHits(
   });
 
   // ==================== 11 NAVIGATOR RULES ====================
-  // 8. Multi-hit >= 2 in horizon (Matches: >= thr; Differs: <= thr)
-  const mHit = tm ? tm.multiHitProb * 100 : 0;
-  const mHitThr = t.multiHitPct ?? 7;
-  hits.push({
-    rule: "multiHit",
-    label: `Multi-hit ≥ 2 (${duration})`,
-    enabled: on("multiHit"),
-    pass: isDiffers ? mHit <= mHitThr : (duration < 2 ? false : mHit >= mHitThr),
-    metric: mHit,
-    slopeDir: isDiffers ? "down" : "up",
-    detail: isDiffers
-      ? `differs ≤ ${mHitThr}% (Live: ${mHit.toFixed(1)}%)`
-      : (duration < 2 ? `Impossible (D < 2)` : `≥ ${mHitThr}% (Live: ${mHit.toFixed(1)}%)`),
-  });
+  // 8. Multi-hit >= 2 across contract horizon (Matches: >= thr; Differs: <= thr)
+const mHit = tm ? tm.multiHitProb * 100 : 0;
+const mHitThr = t.multiHitPct ?? 7;
+const mHitSpan = Math.max(duration, Math.min(20, Math.max(1, Math.floor(Number(t.maxContracts ?? 5)))));
+hits.push({
+  rule: "multiHit",
+  label: `Multi-hit ≥ 2 (${mHitSpan})`,
+  enabled: on("multiHit"),
+  pass: isDiffers ? mHit <= mHitThr : (mHitSpan < 2 ? false : mHit >= mHitThr),
+  metric: mHit,
+  slopeDir: isDiffers ? "down" : "up",
+  detail: isDiffers
+    ? `differs ≤ ${mHitThr}% (Live: ${mHit.toFixed(1)}%)`
+    : (mHitSpan < 2 ? `Impossible (span < 2)` : `≥ ${mHitThr}% (Live: ${mHit.toFixed(1)}%)`),
+});
 
   // 9. Adjacent pair inside horizon (Matches: >= thr; Differs: <= thr)
   hits.push({
@@ -906,24 +907,26 @@ export class DigitsEngine {
 
    /** Exact probability of reaching a specified hit count in D future ticks matching the user's custom bot thresholds. */
     private computeHitCountProb(
-    startDigit: number,
-    targetDigit: number,
-    D: number,
-    requiredHits: number,
-    bufA: Float64Array,
-    bufB: Float64Array,
-    botJump: number = 3,
-    entryDelay: number = 1
-  ): number {
-    if (requiredHits <= 0) return 1.0;
-    
-    const initialDelay = entryDelay >= 0 ? entryDelay : 1; 
-    const postContractRest = botJump >= 0 ? botJump : 0; 
-    const isBotStrideMode = postContractRest > 0 || initialDelay > 0;
-    
-    const totalSteps = isBotStrideMode
-      ? initialDelay + D + (requiredHits - 1) * (postContractRest + D)
-      : D;
+  startDigit: number,
+  targetDigit: number,
+  D: number,
+  requiredHits: number,
+  bufA: Float64Array,
+  bufB: Float64Array,
+  botJump: number = 3,
+  entryDelay: number = 1,
+  maxContracts: number = 2
+): number {
+  if (requiredHits <= 0) return 1.0;
+
+  const initialDelay = entryDelay >= 0 ? entryDelay : 1;
+  const postContractRest = botJump >= 0 ? botJump : 0;
+  const isBotStrideMode = postContractRest > 0 || initialDelay > 0;
+  const contractsSpan = Math.max(requiredHits, Math.min(20, Math.max(1, Math.floor(maxContracts))));
+
+  const totalSteps = isBotStrideMode
+    ? initialDelay + D + (contractsSpan - 1) * (postContractRest + D)
+    : Math.max(D, contractsSpan);
     if (totalSteps <= 0) return 0.0;
 
     const width = requiredHits + 1;
@@ -1614,11 +1617,10 @@ export class DigitsEngine {
       const consecProb = pFirst * Math.pow(pStay, D - 1);
 
       // Exact Multi-Appearance via Dynamic Programming
-      const multiHitProb = this.computeHitCountProb(currDigit, d, D, 2, this.dpHitA, this.dpHitB, botJump, entryDelay);
-      const threeHitProb = this.computeHitCountProb(currDigit, d, D, 3, this.dpHitB, this.dpHitA, botJump, entryDelay);
+      const multiHitProb = this.computeHitCountProb(currDigit, d, D, 2, this.dpHitA, this.dpHitB, botJump, entryDelay, totalContracts);
+      const threeHitProb = this.computeHitCountProb(currDigit, d, D, 3, this.dpHitB, this.dpHitA, botJump, entryDelay, totalContracts);
       const pairProb = this.computeRunAtLeastOnce(currDigit, d, D, 2, this.dpRunA, this.dpRunB, botJump, entryDelay, totalContracts);
       const tripleProb = this.computeRunAtLeastOnce(currDigit, d, D, 3, this.dpRunB, this.dpRunA, botJump, entryDelay, totalContracts);
-
       digitMetrics.push({
         digit: d,
         landingProb,
