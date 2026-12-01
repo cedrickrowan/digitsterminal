@@ -78,9 +78,10 @@ export function isNavigatorAlertEligible(
     return false;
   }
 
-    if (config.market !== "matches" && config.market !== "differs") {
-    return false;
+    if (config.market === "matches" || config.market === "differs") {
+    return result.navTargetDigit === config.predictDigit;
   }
-  return result.navTargetDigit === config.predictDigit;
+  return true;
 }
+
 
