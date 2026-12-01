@@ -1652,7 +1652,7 @@ export class DigitsEngine {
     const liveEdgePct = input.sessionEdgePct ?? 0;
     const sessionEdgePass = !edgeGateOn || settledCount === 0 || liveEdgePct >= edgeGateMin;
     const lorenzStableOk = !input.navRules?.lorenzStable || !lorenzFlip;
-    const ouTargetPct = input.navThresholds?.barrierPct;
+    const ouTargetPct = input.navRules?.barrier ? input.navThresholds?.barrierPct : undefined;
     const overUnder = this.computeOverUnder(
       currOffset,
       barrier,
@@ -1662,7 +1662,7 @@ export class DigitsEngine {
       zRun,
       ouTargetPct,
     );
-    const parityTargetPct = input.navThresholds?.parityPct;
+    const parityTargetPct = input.navRules?.parity ? input.navThresholds?.parityPct : undefined;
     const parityRegimeOk = regime === "PARITY_CLUSTERING";
     const evenOdd = this.computeParity(currOffset, freshPool, sessionEdgePass && lorenzStableOk && parityRegimeOk, zRun, parityTargetPct);
     const riseFall = this.computeDirection(sessionEdgePass && lorenzStableOk, !!input.navRules?.lorenzStable);
@@ -1892,12 +1892,20 @@ export class DigitsEngine {
       alertDecision = "HOLD / NO SIGNAL";
     }
 
-    // Update previous-tick baselines ONLY when a new tick arrives (not on UI slider recompute)
+        // Update previous-tick baselines ONLY when a new tick arrives (not on UI slider recompute)
     const tickIdNow = input.tickId ?? -1;
     if (tickIdNow < 0 || tickIdNow !== this.lastSlopeTickId) {
       this.lastSlopeTickId = tickIdNow;
       for (let d = 0; d < 10; d++) {
         this.prevLandingProb[d] = digitMetrics[d].landingProb;
+      }
+      if (overUnder) {
+        this.prevPOver = overUnder.pOver;
+        this.prevPUnder = overUnder.pUnder;
+      }
+      if (evenOdd) {
+        this.prevPEven = evenOdd.pEven;
+        this.prevPOdd = evenOdd.pOdd;
       }
       for (const h of navRuleHits) {
         if (h.metric !== undefined && h.slopeDir !== "none") {
@@ -2063,9 +2071,6 @@ export class DigitsEngine {
     // Only triggers when the predicted side's percentage is actively increasing on this tick
     const overRising = this.prevPOver < 0 || pOver > this.prevPOver + 1e-6;
     const underRising = this.prevPUnder < 0 || pUnder > this.prevPUnder + 1e-6;
-    this.prevPOver = pOver;
-    this.prevPUnder = pUnder;
-
     const overSafe =
       notChoppy &&
       sessionEdgePass &&
@@ -2198,12 +2203,8 @@ export class DigitsEngine {
     // Only triggers when the predicted parity side's percentage is actively increasing on this tick
     const evenRising = this.prevPEven < 0 || pEven > this.prevPEven + 1e-6;
     const oddRising = this.prevPOdd < 0 || pOdd > this.prevPOdd + 1e-6;
-    this.prevPEven = pEven;
-    this.prevPOdd = pOdd;
-
     const evenFreshOk = freshEvenCount >= 1 && freshEvenCount >= freshOddCount;
     const oddFreshOk = freshOddCount >= 1 && freshOddCount >= freshEvenCount;
-
     const evenSafe =
       sessionEdgePass &&
       pairClusteringActive &&
