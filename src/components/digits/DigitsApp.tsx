@@ -125,8 +125,7 @@ export default function DigitsApp() {
   const armedRef = useRef(armed);
   const pendingSimRef = useRef<Array<{
     id: number;
-    tickIndex: number;
-    settleHorizon: number;
+    checkTicks: number[];
     predicted: number;
     entryPrice: number;
     market: AppConfig["market"];
@@ -376,7 +375,7 @@ export default function DigitsApp() {
             setFlash(true);
             window.setTimeout(() => setFlash(false), nav?.executionCutoffMs ?? 600);
           }
-          if (armedRef.current && feedSafe && currentCfg.mode !== "alert" && !wasReady) {
+          if (!wasReady && (currentCfg.mode === "alert" || (armedRef.current && feedSafe))) {
             const sigId = Date.now() + Math.random();
             const entryPrice = lastPriceRef.current;
             const actionUpper = (nav?.marketAction ?? "").toUpperCase();
@@ -389,11 +388,19 @@ export default function DigitsApp() {
               : actionUpper.includes("FALL") ? "FALL"
               : undefined;
             const entryDelay = Math.max(0, Number(currentCfg.navThresholds?.entryDelayTicks ?? 1));
-            const settleHorizon = entryDelay + Math.max(1, currentCfg.duration);
+            const botJump = Math.max(0, Number(currentCfg.navThresholds?.botJumpTicks ?? 3));
+            const maxRuns = currentCfg.market === "matches"
+              ? Math.min(20, Math.max(1, Math.floor(Number(currentCfg.navThresholds?.maxContracts ?? 5))))
+              : 1;
+            const dur = Math.max(1, currentCfg.duration);
+            const firstSettle = totalTicksRef.current + entryDelay + dur;
+            const checkTicks: number[] = [];
+            for (let c = 0; c < maxRuns; c++) {
+              checkTicks.push(firstSettle + c * (botJump + dur));
+            }
             pendingSimRef.current.push({
               id: sigId,
-              tickIndex: totalTicksRef.current + settleHorizon,
-              settleHorizon,
+              checkTicks,
               predicted: nav!.navTargetDigit,
               entryPrice,
               market: currentCfg.market,
@@ -417,37 +424,6 @@ export default function DigitsApp() {
               },
             ]);
           }
-        }
-
-       if (ready && !wasReady && currentCfg.mode === "alert") {
-          const sigId = Date.now() + Math.random();
-          const entryPrice = lastPriceRef.current;
-          const entryDelay = Math.max(0, Number(currentCfg.navThresholds?.entryDelayTicks ?? 1));
-          const settleHorizon = entryDelay + Math.max(1, currentCfg.duration);
-          pendingSimRef.current.push({
-            id: sigId,
-            tickIndex: totalTicksRef.current + settleHorizon,
-            settleHorizon,
-            predicted: nav!.navTargetDigit,
-            entryPrice,
-            market: currentCfg.market,
-            barrier: currentCfg.barrier,
-          });
-          setSignals((prev) => [
-            ...prev.slice(-40),
-            {
-              id: sigId,
-              ts: Date.now(),
-              reason: `${currentCfg.mode.toUpperCase()} · ${nav!.marketAction || currentCfg.market} · edge ${(nav!.marketEdge * 100).toFixed(1)}%`,
-              predicted: nav!.navTargetDigit,
-              market: currentCfg.market,
-              expected: nav!.marketRecProb,
-              mode: currentCfg.mode,
-              entryPrice,
-              entryTick: totalTicksRef.current,
-            },
-          ]);
-        
         } else if (!ready && navWasReadyRef.current) {
           cancelLeadUpFire();
           navReadyAtRef.current = 0;
@@ -628,38 +604,51 @@ export default function DigitsApp() {
     pushSignal({ ...sig, entryPrice, entryTick: totalTicksRef.current });
   }, [pushSignal, scheduleLeadUpFire]);
 
-    const resolveSims = useCallback((latestDigit: number) => {
+      const resolveSims = useCallback((latestDigit: number) => {
     const idx = totalTicksRef.current;
     const latestPrice = lastPriceRef.current;
     const remaining: typeof pendingSimRef.current = [];
-    const resolved: Array<{ id: number; result: "win" | "loss" }> = [];
+    const resolved: Array<{ id: number; result: "win" | "loss"; digit: number }> = [];
+
     for (const p of pendingSimRef.current) {
-      if (idx >= p.tickIndex) {
-        let win = false;
+      if (p.checkTicks.length === 0) continue;
+      const nextTick = p.checkTicks[0];
+      if (idx >= nextTick) {
+        let hit = false;
         if (p.market === "differs") {
-          win = latestDigit !== p.predicted;
+          hit = latestDigit !== p.predicted;
         } else if (p.market === "overunder") {
-          win = p.side === "UNDER" ? latestDigit < p.barrier : latestDigit > p.barrier;
+          hit = p.side === "UNDER" ? latestDigit < p.barrier : latestDigit > p.barrier;
         } else if (p.market === "evenodd") {
-          win = p.side === "ODD" ? latestDigit % 2 === 1 : latestDigit % 2 === 0;
+          hit = p.side === "ODD" ? latestDigit % 2 === 1 : latestDigit % 2 === 0;
         } else if (p.market === "risefall") {
-          win = p.side === "FALL" ? latestPrice < p.entryPrice : latestPrice > p.entryPrice;
+          hit = p.side === "FALL" ? latestPrice < p.entryPrice : latestPrice > p.entryPrice;
         } else {
-          win = latestDigit === p.predicted;
+          hit = latestDigit === p.predicted;
         }
-        resolved.push({ id: p.id, result: win ? "win" : "loss" });
-        if (win) setMatched(true);
-        setOpenEntry(null);
+
+        const restTicks = p.checkTicks.slice(1);
+        if (hit) {
+          resolved.push({ id: p.id, result: "win", digit: latestDigit });
+          setMatched(true);
+          setOpenEntry(null);
+        } else if (restTicks.length === 0) {
+          resolved.push({ id: p.id, result: "loss", digit: latestDigit });
+          setOpenEntry(null);
+        } else {
+          remaining.push({ ...p, checkTicks: restTicks });
+        }
       } else {
         remaining.push(p);
       }
     }
+
     pendingSimRef.current = remaining;
     if (resolved.length) {
       setSignals((prev) =>
         prev.map((s) => {
           const r = resolved.find((x) => x.id === s.id);
-          return r ? { ...s, resolvedDigit: latestDigit, result: r.result } : s;
+          return r ? { ...s, resolvedDigit: r.digit, result: r.result } : s;
         }),
       );
     }
