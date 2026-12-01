@@ -1664,7 +1664,15 @@ export class DigitsEngine {
       ouTargetPct,
     );
     const parityTargetPct = input.navRules?.parity ? input.navThresholds?.parityPct : undefined;
-    const evenOdd = this.computeParity(currOffset, freshPool, sessionEdgePass && lorenzStableOk, zRun, parityTargetPct);
+    const lastIsEven = currDigit % 2 === 0;
+    let parityTripleRun = 0;
+    for (let i = N - 1; i >= 0; i--) {
+      if ((this.buffer[i] % 2 === 0) === lastIsEven) parityTripleRun++;
+      else break;
+    }
+    const evenTripleOk = lastIsEven && parityTripleRun >= 3;
+    const oddTripleOk = !lastIsEven && parityTripleRun >= 3;
+    const evenOdd = this.computeParity(currOffset, freshPool, sessionEdgePass && lorenzStableOk, zRun, parityTargetPct, evenTripleOk, oddTripleOk);
     const riseFall = this.computeDirection(sessionEdgePass && lorenzStableOk, !!input.navRules?.lorenzStable);
     const fmtPrice = input.price > 0 ? input.price.toFixed(input.pip) : "";
     const is1sSymbol = input.symbol.startsWith("1HZ");
@@ -2156,6 +2164,8 @@ export class DigitsEngine {
     sessionEdgePass: boolean = true,
     runsZScore: number = 0,
     parityTargetPct?: number,
+    evenTripleOk: boolean = false,
+    oddTripleOk: boolean = false,
   ): ParityBlock {
     const N = Math.min(this.count, this.bufferSize);
     let rawEven = 0.0;
@@ -2203,11 +2213,12 @@ export class DigitsEngine {
     // Only triggers when the predicted parity side's percentage is actively increasing on this tick
     const evenRising = this.prevPEven < 0 || pEven > this.prevPEven + 1e-6;
     const oddRising = this.prevPOdd < 0 || pOdd > this.prevPOdd + 1e-6;
-    const evenFreshOk = freshEvenCount >= 1 && freshEvenCount >= freshOddCount;
+        const evenFreshOk = freshEvenCount >= 1 && freshEvenCount >= freshOddCount;
     const oddFreshOk = freshOddCount >= 1 && freshOddCount >= freshEvenCount;
     const evenSafe =
       sessionEdgePass &&
       pairClusteringActive &&
+      evenTripleOk &&
       evenRising &&
       pEven >= requiredParityProb &&
       momentumEven >= minMomentum &&
@@ -2217,6 +2228,7 @@ export class DigitsEngine {
     const oddSafe =
       sessionEdgePass &&
       pairClusteringActive &&
+      oddTripleOk &&
       oddRising &&
       pOdd >= requiredParityProb &&
       momentumOdd >= minMomentum &&
