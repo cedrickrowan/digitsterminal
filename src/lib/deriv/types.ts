@@ -105,8 +105,11 @@ export interface Signal {
   predicted: number;
   market?: Market;
   side?: string; // "OVER 5" | "EVEN" | "RISE" etc.
+  pip?: number;
   entryPrice?: number;
   entryTick?: number;
+  exitPrice?: number;
+  exitTick?: number;
   resolvedDigit?: number;
   result?: "win" | "loss";
   /** Engine-expected probability at signal time (scorecard baseline). */
