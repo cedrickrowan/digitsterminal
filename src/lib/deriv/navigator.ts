@@ -1899,10 +1899,12 @@ export class DigitsEngine {
         sessionEdgePass;
       if (combinedDiffersReady) alertDecision = "READY / MANUAL ALERT";
       else alertDecision = "HOLD / RULES NOT MET";
-    } else if (market === "overunder" || market === "evenodd" || market === "risefall") {
-
-      // Analysis-only markets: calculations run continuously, alerts stay restricted to Matches & Differs
-      alertDecision = "HOLD / NO SIGNAL";
+        } else if (market === "overunder" || market === "evenodd" || market === "risefall") {
+      const sideReady =
+        (market === "overunder" && !!overUnder && overUnder.rec !== "HOLD") ||
+        (market === "evenodd" && !!evenOdd && evenOdd.rec !== "HOLD") ||
+        (market === "risefall" && !!riseFall && riseFall.rec !== "HOLD");
+      alertDecision = sideReady ? "READY / MANUAL ALERT" : "HOLD / RULES NOT MET";
     }
 
         // Update previous-tick baselines ONLY when a new tick arrives (not on UI slider recompute)
