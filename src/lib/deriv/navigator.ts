@@ -975,7 +975,7 @@ export class DigitsEngine {
     return Math.min(1.0, Math.max(0.0, result));
   }
 
-    /** Exact probability of seeing a consecutive run matching the user's custom bot thresholds. */
+      /** Exact probability of seeing a consecutive run matching the user's custom bot thresholds. */
     private computeRunAtLeastOnce(
     startDigit: number,
     targetDigit: number,
@@ -984,28 +984,32 @@ export class DigitsEngine {
     bufA: Float64Array,
     bufB: Float64Array,
     botJump: number = 3,
-    entryDelay: number = 1
+    entryDelay: number = 1,
+    maxContracts: number = 2
   ): number {
     if (runLength <= 0) return 1.0;
-    
-    const initialDelay = entryDelay >= 0 ? entryDelay : 1; 
-    const postContractRest = botJump >= 0 ? botJump : 0; 
+
+    const initialDelay = entryDelay >= 0 ? entryDelay : 1;
+    const postContractRest = botJump >= 0 ? botJump : 0;
     const isBotStrideMode = postContractRest > 0 || initialDelay > 0;
-    
+    const contractsSpan = Math.max(runLength, Math.min(20, Math.max(1, Math.floor(maxContracts))));
+
     const totalSteps = isBotStrideMode
-      ? initialDelay + D + (runLength - 1) * (postContractRest + D)
-      : D;
+      ? initialDelay + D + (contractsSpan - 1) * (postContractRest + D)
+      : Math.max(D, contractsSpan);
     if (totalSteps <= 0) return 0.0;
 
+    const initialRun = initialDelay === 0 && startDigit === targetDigit ? 1 : 0;
+    const initialSeen = initialRun >= runLength ? 1 : 0;
     const width = (runLength + 1) * 2;
     bufA.fill(0);
-    bufA[startDigit * width + 0] = 1.0;
+    bufA[startDigit * width + initialRun * 2 + initialSeen] = 1.0;
     let current = bufA;
     let next = bufB;
 
     for (let step = 1; step <= totalSteps; step++) {
       next.fill(0);
-      
+
       let isSettlement = false;
       if (isBotStrideMode) {
         const checkStep = step - initialDelay;
@@ -1595,12 +1599,11 @@ export class DigitsEngine {
       }
     }
 
-        // 8. Projection Metrics per Digit
+         // 8. Projection Metrics per Digit
     const currOffset = currDigit * 10;
     const digitMetrics: DigitMetrics[] = [];
     const rawMaxContracts = input.navThresholds?.maxContracts;
     const totalContracts = Number.isFinite(rawMaxContracts) ? Math.min(20, Math.max(1, Math.floor(rawMaxContracts!))) : 5;
-    const runSpan = Math.max(D, totalContracts);
 
     for (let d = 0; d < 10; d++) {
       const landingProb = this.TD[currOffset + d];
@@ -1613,8 +1616,8 @@ export class DigitsEngine {
       // Exact Multi-Appearance via Dynamic Programming
       const multiHitProb = this.computeHitCountProb(currDigit, d, D, 2, this.dpHitA, this.dpHitB, botJump, entryDelay);
       const threeHitProb = this.computeHitCountProb(currDigit, d, D, 3, this.dpHitB, this.dpHitA, botJump, entryDelay);
-      const pairProb = this.computeRunAtLeastOnce(currDigit, d, runSpan, 2, this.dpRunA, this.dpRunB, botJump, entryDelay);
-      const tripleProb = this.computeRunAtLeastOnce(currDigit, d, runSpan, 3, this.dpRunB, this.dpRunA, botJump, entryDelay);
+      const pairProb = this.computeRunAtLeastOnce(currDigit, d, D, 2, this.dpRunA, this.dpRunB, botJump, entryDelay, totalContracts);
+      const tripleProb = this.computeRunAtLeastOnce(currDigit, d, D, 3, this.dpRunB, this.dpRunA, botJump, entryDelay, totalContracts);
 
       digitMetrics.push({
         digit: d,
