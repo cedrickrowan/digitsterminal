@@ -122,7 +122,7 @@ function OverUnderView({ b, duration }: { b: OverUnderBlock; duration: number })
 /** Even/Odd horizon block: parity probabilities via M^D, runs-test
  *  corroboration and micro momentum. */
 function ParityView({ b, runsZ, duration }: { b: ParityBlock; runsZ: number; duration: number }) {
-  const corroborates = Math.abs(runsZ) < 1.96 || (b.rec === "EVEN" ? runsZ > 0 : runsZ < 0);
+  const corroborates = runsZ <= 0.5;
   const tone = b.rec === "HOLD" ? "border-border text-muted-foreground" : "border-success text-success";
   return (
     <div className={`mb-2 rounded border px-2 py-1.5 ${tone}`}>
@@ -231,15 +231,19 @@ function NavigatorPanelImpl({ result, alertElapsedMs, waiting, filled, size, mar
             )}
           </div>
 
-          {market === "matches" && (
+       {(market === "matches" || market === "differs") && (
             <>
               <div className="mb-2 flex items-center gap-3">
                 <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full border-2 border-primary bg-primary/10 font-mono text-2xl font-extrabold tabular-nums text-primary">
                   {result.navTargetDigit}
                 </div>
                 <div className="grid flex-1 grid-cols-2 gap-x-3 font-mono text-[10px] tabular-nums">
-                  <span className="text-muted-foreground">multi-hit ≥2</span>
-                  <span className="text-right font-bold">{pct(result.digits[result.navTargetDigit]?.multiHitProb ?? 0)}</span>
+                  <span className="text-muted-foreground">{market === "differs" ? "differs prob" : "multi-hit ≥2"}</span>
+                  <span className="text-right font-bold">
+                    {market === "differs"
+                      ? pct(1 - (result.digits[result.navTargetDigit]?.landingProb ?? 0.1))
+                      : pct(result.digits[result.navTargetDigit]?.multiHitProb ?? 0)}
+                  </span>
                   <span className="text-muted-foreground">landing t+{result.selectedDuration}</span>
                   <span className="text-right">{pct(result.digits[result.navTargetDigit]?.landingProb ?? 0)}</span>
                   <span className="text-muted-foreground">consecutive D</span>
@@ -286,7 +290,7 @@ function NavigatorPanelImpl({ result, alertElapsedMs, waiting, filled, size, mar
             <ParityView b={result.evenOdd} runsZ={result.runsZScore} duration={result.selectedDuration} />
           )}
           {market === "risefall" && result.riseFall && <DirectionView b={result.riseFall} duration={result.selectedDuration} />}
-          {market !== "matches" && (
+          {market !== "matches" && market !== "differs" && (
             <div className="mb-2 grid grid-cols-2 gap-x-3 font-mono text-[10px] tabular-nums">
               <span className="text-muted-foreground">Edge vs chance</span>
               <span className={`text-right ${result.marketEdge >= 0.08 ? "text-success font-bold" : ""}`}>
