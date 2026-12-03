@@ -49,6 +49,7 @@ let navEngine: DigitsEngine | null = null;
 const workerPrices: number[] = [];
 const workerDeltas: number[] = [];
 let lastTickMeta: { digit: number; ts: number; tickId: number; quote: number; pip: number; rttMs?: number } | null = null;
+let lastCfg: AppConfig | null = null;
 
 const post = (msg: OutMsg) => (self as unknown as Worker).postMessage(msg);
 
@@ -89,6 +90,7 @@ self.onmessage = (e: MessageEvent<InMsg>) => {
       postNavStatus();
       break;
     case "recompute": {
+      lastCfg = msg.cfg;
       if (!engine || !lastTickMeta) break;
       const report = engine.analyze(msg.cfg);
       const snap = engine.snapshot();
@@ -144,17 +146,63 @@ self.onmessage = (e: MessageEvent<InMsg>) => {
       postNavStatus();
       break; 
     }
-    case "navSeed": {
-      // Seed the navigator's exact FIFO buffer from history (dynamic size).
+        case "navSeed": {
+      // Seed the navigator's exact FIFO buffer from history (dynamic size) and compute immediately.
       const nav = ensureNav(msg.size);
       nav.seed(msg.digits.filter((d) => d >= 0 && d <= 9).slice(-nav.capacity));
       postNavStatus();
+      if (lastTickMeta && lastCfg) {
+        const res = nav.calculate({
+          price: lastTickMeta.quote,
+          pip: lastTickMeta.pip,
+          epoch: lastTickMeta.ts,
+          tickId: lastTickMeta.tickId,
+          duration: lastCfg.duration,
+          symbol: lastCfg.symbol,
+          rttMs: lastTickMeta.rttMs,
+          digit: lastTickMeta.digit,
+          market: lastCfg.market,
+          barrier: lastCfg.barrier,
+          predictDigit: lastCfg.predictDigit,
+          navRules: lastCfg.navRules,
+          navThresholds: {
+            ...lastCfg.navThresholds,
+            entryDelayTicks: Number(lastCfg.navThresholds?.entryDelayTicks ?? 1),
+            botJumpTicks: Number(lastCfg.navThresholds?.botJumpTicks ?? 3),
+          },
+          recomputeOnly: true,
+        });
+        post({ type: "nav", result: res ?? null });
+      }
       break;
     }
     case "navLookback": {
-      // Resize navigator while keeping existing buffered ticks & prices intact.
-      ensureNav(msg.size);
+      // Resize navigator while keeping existing buffered ticks & prices intact, and recompute immediately.
+      const nav = ensureNav(msg.size);
       postNavStatus();
+      if (lastTickMeta && lastCfg) {
+        const res = nav.calculate({
+          price: lastTickMeta.quote,
+          pip: lastTickMeta.pip,
+          epoch: lastTickMeta.ts,
+          tickId: lastTickMeta.tickId,
+          duration: lastCfg.duration,
+          symbol: lastCfg.symbol,
+          rttMs: lastTickMeta.rttMs,
+          digit: lastTickMeta.digit,
+          market: lastCfg.market,
+          barrier: lastCfg.barrier,
+          predictDigit: lastCfg.predictDigit,
+          navRules: lastCfg.navRules,
+          navThresholds: {
+            ...lastCfg.navThresholds,
+            entryDelayTicks: Number(lastCfg.navThresholds?.entryDelayTicks ?? 1),
+            botJumpTicks: Number(lastCfg.navThresholds?.botJumpTicks ?? 3),
+          },
+          recomputeOnly: true,
+        });
+        post({ type: "nav", result: res ?? null });
+      }
       break;
     }
     case "scanEval": {
@@ -204,7 +252,8 @@ self.onmessage = (e: MessageEvent<InMsg>) => {
       break;
     }
     case "tick": {
-      lastTickMeta = { digit: msg.digit, ts: msg.ts, tickId: msg.tickId, quote: msg.quote, pip: msg.pip, rttMs: msg.rttMs };
+       lastTickMeta = { digit: msg.digit, ts: msg.ts, tickId: msg.tickId, quote: msg.quote, pip: msg.pip, rttMs: msg.rttMs };
+       lastCfg = msg.cfg;
       if (!engine) engine = new DigitEngine(50);
       engine.push(msg.digit, msg.ts);
       const report = engine.analyze(msg.cfg);
