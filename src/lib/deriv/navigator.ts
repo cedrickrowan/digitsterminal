@@ -2065,41 +2065,46 @@ export class DigitsEngine {
     const fairOver = (9 - barrier) / 10;
     const fairUnder = barrier / 10;
 
-     // Exact Lookback-driven edge & micro-pulse momentum band (aligned with Over/Under)
+    // Exact Lookback-driven edge & micro-pulse momentum band
     const activeLookback = Math.max(3, this.bufferSize);
     const activePulse = Math.max(3, microN);
     const minEdgeRequired = clamp(0.24 / Math.sqrt(activeLookback), 0.008, 0.06);
     const minMomentum = clamp(0.08 / Math.sqrt(activePulse), 0.008, 0.03);
     const maxMomentum = clamp(1.45 / Math.sqrt(activePulse), 0.08, 0.35);
 
-    // Respect user's Parity confluence % input field whenever it exceeds 50%
-    const userFloor = Number.isFinite(parityTargetPct) ? clamp(parityTargetPct! / 100, 0.05, 0.98) : 0;
-    const requiredParityProb = Math.max(0.5 + minEdgeRequired, userFloor > 0.5 ? userFloor : 0);
+    // Respect user's O/U confluence % input field when barrier rule is enabled
+    const userFloor = Number.isFinite(ouTargetPct) ? clamp(ouTargetPct! / 100, 0.05, 0.98) : 0;
+    const requiredOverProb = Math.max(fairOver + minEdgeRequired, userFloor > fairOver ? userFloor : 0);
+    const requiredUnderProb = Math.max(fairUnder + minEdgeRequired, userFloor > fairUnder ? userFloor : 0);
 
-    // Pair/streak clustering gate: blocks choppy E-O-E-O alternation
-    const pairClusteringActive = runsZScore <= 0.5;
+    const tieLimit = barrier === 0 || barrier === 9 ? Math.max(deadZoneLimit, 0.15) : deadZoneLimit;
+    const tieBlocked = pTie >= tieLimit;
+    const notChoppy = runsZScore <= 1.96;
 
-    // Strict tick-over-tick rising slope gate:
-    // Only triggers when the predicted parity side's percentage is actively increasing on this tick
-    const evenRising = this.prevPEven < 0 || pEven > this.prevPEven + 1e-6;
-    const oddRising = this.prevPOdd < 0 || pOdd > this.prevPOdd + 1e-6;
-    const evenSafe =
+    const overRising = this.prevPOver < 0 || pOver > this.prevPOver + 1e-6;
+    const underRising = this.prevPUnder < 0 || pUnder > this.prevPUnder + 1e-6;
+
+    const overSafe =
       sessionEdgePass &&
-      pairClusteringActive &&
-      evenTripleOk &&
-      evenRising &&
-      pEven >= requiredParityProb &&
-      momentumEven >= minMomentum &&
-      momentumEven <= maxMomentum;
+      !tieBlocked &&
+      notChoppy &&
+      overRising &&
+      barrier < 9 &&
+      pOver >= requiredOverProb &&
+      momentumOver >= minMomentum &&
+      momentumOver <= maxMomentum &&
+      overFreshOk;
 
-    const oddSafe =
+    const underSafe =
       sessionEdgePass &&
-      pairClusteringActive &&
-      oddTripleOk &&
-      oddRising &&
-      pOdd >= requiredParityProb &&
-      momentumOdd >= minMomentum &&
-      momentumOdd <= maxMomentum;
+      !tieBlocked &&
+      notChoppy &&
+      underRising &&
+      barrier > 0 &&
+      pUnder >= requiredUnderProb &&
+      momentumUnder >= minMomentum &&
+      momentumUnder <= maxMomentum &&
+      underFreshOk;
 
     const deadZone = tieBlocked;
 
@@ -2196,11 +2201,12 @@ export class DigitsEngine {
     const pEven = clamp(rawEven, 0.05, 0.95);
     const pOdd = 1.0 - pEven;
 
-    // Exact Lookback-driven edge & sweet-spot momentum band (aligned with Over/Under)
+    // Exact Lookback-driven edge & micro-pulse momentum band (aligned with Over/Under)
     const activeLookback = Math.max(3, this.bufferSize);
+    const activePulse = Math.max(3, microN);
     const minEdgeRequired = clamp(0.24 / Math.sqrt(activeLookback), 0.008, 0.06);
-    const minMomentum = clamp(0.12 / Math.sqrt(activeLookback), 0.004, 0.035);
-    const maxMomentum = clamp(1.15 / Math.sqrt(activeLookback), 0.03, 0.22);
+    const minMomentum = clamp(0.08 / Math.sqrt(activePulse), 0.008, 0.03);
+    const maxMomentum = clamp(1.45 / Math.sqrt(activePulse), 0.08, 0.35);
 
     // Respect user's Parity confluence % input field whenever it exceeds 50%
     const userFloor = Number.isFinite(parityTargetPct) ? clamp(parityTargetPct! / 100, 0.05, 0.98) : 0;
@@ -2213,8 +2219,6 @@ export class DigitsEngine {
     // Only triggers when the predicted parity side's percentage is actively increasing on this tick
     const evenRising = this.prevPEven < 0 || pEven > this.prevPEven + 1e-6;
     const oddRising = this.prevPOdd < 0 || pOdd > this.prevPOdd + 1e-6;
-        const evenFreshOk = freshEvenCount >= 1 && freshEvenCount >= freshOddCount;
-    const oddFreshOk = freshOddCount >= 1 && freshOddCount >= freshEvenCount;
     const evenSafe =
       sessionEdgePass &&
       pairClusteringActive &&
@@ -2222,8 +2226,7 @@ export class DigitsEngine {
       evenRising &&
       pEven >= requiredParityProb &&
       momentumEven >= minMomentum &&
-      momentumEven <= maxMomentum &&
-      evenFreshOk;
+      momentumEven <= maxMomentum;
 
     const oddSafe =
       sessionEdgePass &&
@@ -2232,8 +2235,7 @@ export class DigitsEngine {
       oddRising &&
       pOdd >= requiredParityProb &&
       momentumOdd >= minMomentum &&
-      momentumOdd <= maxMomentum &&
-      oddFreshOk;
+      momentumOdd <= maxMomentum;
 
     let rec: ParityBlock["rec"] = "HOLD";
     let prob = Math.max(pEven, pOdd);
