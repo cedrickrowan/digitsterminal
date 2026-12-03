@@ -220,6 +220,7 @@ export const NAV_RULE_LABELS: Record<keyof NavRuleToggles, string> = {
   hurstFilter: "Hurst Non-Random (H)",
   macroConfluence: "Macro Confluence Gate",
   lorenzStable: "Lorenz Wing Stable",
+  differsDecay: "Differs decay",
 };
 
 /** Fallback thresholds when the caller supplies none (percent). */
@@ -704,6 +705,7 @@ export class DigitsEngine {
   // Transition matrix M (10x10)
   private readonly T1: Float64Array = new Float64Array(100);
   private readonly TD: Float64Array = new Float64Array(100);
+  private readonly TSettle: Float64Array = new Float64Array(100);
   private readonly scratchA: Float64Array = new Float64Array(100);
   private readonly scratchB: Float64Array = new Float64Array(100);
 
@@ -718,6 +720,8 @@ export class DigitsEngine {
   private prevPOdd: number = -1;
   private prevPRise: number = -1;
   private prevPFall: number = -1;
+  private readonly prevRuleMetrics: Map<string, number> = new Map();
+  private lastSlopeTickId: number = -1;
 
   // Dynamic Programming state tables for exact multi-hit calculation.
   //   hit-count DP needs 10 × (requiredHits+1) ≤ 40 states,
@@ -742,11 +746,13 @@ export class DigitsEngine {
   private lorenzX: number = 0.1;
   private lorenzY: number = 0.0;
   private lorenzZ: number = 25.0;
+  private lastLorenzFlip = false;
 
   // Dedicated Price-Increment (ΔS) Lorenz Attractor for Rise/Fall
   private priceLorenzX: number = 0.1;
   private priceLorenzY: number = 0.0;
   private priceLorenzZ: number = 25.0;
+  private lastPriceLorenzFlip = false;
 
       // ---- PARALLEL DISCRETE PRNG ENGINE MEMORY STORAGE CHANNELS ----
   private cgr_x: number = 0.50;
@@ -847,18 +853,56 @@ export class DigitsEngine {
 
     /** Seed the buffer from history (oldest → newest). */
   public seed(digits: number[]): void {
+    this.count = 0;
+    this.buffer.fill(0);
     for (const d of digits) this.pushTick(d);
   }
 
-  /** Copy existing buffered ticks & prices when resizing Lookback so seeding never resets to 0. */
+  /** Seed the price ring from history (oldest → newest), rebuilding ΔS values. */
+  public seedPrices(prices: ArrayLike<number>): void {
+    this.prices.fill(0);
+    this.deltas.fill(0);
+    this.priceCount = 0;
+    this.deltaCount = 0;
+    for (let i = 0; i < prices.length; i++) this.pushPrice(prices[i]);
+  }
+
+  /** Copy only price history, preserving the price-based Rise/Fall lookback. */
+  public copyPricesFrom(other: DigitsEngine): void {
+    this.prices.fill(0);
+    this.deltas.fill(0);
+    this.priceCount = 0;
+    this.deltaCount = 0;
+    const available = Math.min(other.priceCount, 5000);
+    const start = other.priceCount - available;
+    for (let i = 0; i < available; i++) {
+      this.pushPrice(other.prices[(start + i) % 5000]);
+    }
+  }
+
+  /** Copy buffered data and per-tick state when resizing Lookback. */
   public copyStateFrom(other: DigitsEngine): void {
     const n = Math.min(other.count, other.bufferSize);
     for (let i = 0; i < n; i++) this.pushTick(other.buffer[i]);
-    const pAvail = Math.min(other.priceCount, 5000);
-    const pStart = other.priceCount - pAvail;
-    for (let i = 0; i < pAvail; i++) {
-      this.pushPrice(other.prices[(pStart + i) % 5000]);
-    }
+    this.copyPricesFrom(other);
+    this.prevLandingProb.set(other.prevLandingProb);
+    this.prevPOver = other.prevPOver;
+    this.prevPUnder = other.prevPUnder;
+    this.prevPEven = other.prevPEven;
+    this.prevPOdd = other.prevPOdd;
+    this.prevPRise = other.prevPRise;
+    this.prevPFall = other.prevPFall;
+    this.prevRuleMetrics.clear();
+    for (const [key, value] of other.prevRuleMetrics) this.prevRuleMetrics.set(key, value);
+    this.lastSlopeTickId = other.lastSlopeTickId;
+    this.lorenzX = other.lorenzX;
+    this.lorenzY = other.lorenzY;
+    this.lorenzZ = other.lorenzZ;
+    this.lastLorenzFlip = other.lastLorenzFlip;
+    this.priceLorenzX = other.priceLorenzX;
+    this.priceLorenzY = other.priceLorenzY;
+    this.priceLorenzZ = other.priceLorenzZ;
+    this.lastPriceLorenzFlip = other.lastPriceLorenzFlip;
   }
 
   public reset(): void {
@@ -870,9 +914,11 @@ export class DigitsEngine {
     this.lorenzX = 0.1;
     this.lorenzY = 0.0;
     this.lorenzZ = 25.0;
+    this.lastLorenzFlip = false;
     this.priceLorenzX = 0.1;
     this.priceLorenzY = 0.0;
     this.priceLorenzZ = 25.0;
+    this.lastPriceLorenzFlip = false;
     this.prevLandingProb.fill(-1);
     this.prevPOver = -1;
     this.prevPUnder = -1;
@@ -1207,6 +1253,8 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const N = Math.min(this.count, this.bufferSize);
     if (N < 2) return null;
     const D = Math.max(1, Math.min(100, Math.floor(input.duration || 3)));
+    const tickIdNow = input.tickId ?? -1;
+    const isNewLiveTick = Number.isFinite(tickIdNow) && tickIdNow >= 0 && tickIdNow !== this.lastSlopeTickId;
     const currDigit = this.buffer[N - 1];
 
         // 1. Build transition matrix with Laplace smoothing (+1 prior)
@@ -1307,9 +1355,11 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const botJump = Number.isFinite(rawJump) ? Math.max(0, rawJump!) : 3;
     const rawDelay = input.navThresholds?.entryDelayTicks;
     const entryDelay = Number.isFinite(rawDelay) ? Math.max(0, rawDelay!) : 1;
-    // Contract 1 settles at entryDelay + D; each next contract adds (botJump + D)
+    // Keep the horizon matrix at the selected contract duration D. Entry delay
+    // and bot jump are applied separately to contract-stride and DP estimates.
     const settleStep = Math.max(1, entryDelay + D);
-    this.matPower10x10(this.T1, settleStep, this.TD);
+    this.matPower10x10(this.T1, D, this.TD);
+    this.matPower10x10(this.T1, settleStep, this.TSettle);
 
 
         // =========================================================================
@@ -1564,7 +1614,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
 
     // 6d. Lorenz Attractor Phase-Space Integration (RK2 midpoint step, σ=10, ρ=28, β=8/3)
     const prevWingLeft = this.lorenzX < 0;
-    {
+    if (isNewLiveTick) {
       const sigma = 10.0;
       const rho = 28.0;
       const beta = 8.0 / 3.0;
@@ -1586,9 +1636,10 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       this.lorenzX = clamp(this.lorenzX + dt * dx2, -40, 40);
       this.lorenzY = clamp(this.lorenzY + dt * dy2, -40, 40);
       this.lorenzZ = clamp(this.lorenzZ + dt * dz2, 0, 60);
+      this.lastLorenzFlip = (this.lorenzX < 0) !== prevWingLeft;
     }
     const lorenzWing: EngineResult["lorenzWing"] = this.lorenzX < 0 ? "LEFT" : "RIGHT";
-    const lorenzFlip = (this.lorenzX < 0) !== prevWingLeft;
+    const lorenzFlip = this.lastLorenzFlip;
     const lorenzEnergy = this.lorenzZ / 50.0;
 
     // 7. Scaled Fatigue & Streak Filter
@@ -1699,7 +1750,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const evenTripleOk = lastIsEven && parityTripleRun >= 3 && parityTripleRun <= 6;
     const oddTripleOk = !lastIsEven && parityTripleRun >= 3 && parityTripleRun <= 6;
     const evenOdd = this.computeParity(currOffset, freshPool, sessionEdgePass && lorenzStableOk, zRun, parityTargetPct, evenTripleOk, oddTripleOk);
-    const riseFall = this.computeDirection(sessionEdgePass && lorenzStableOk, !!input.navRules?.lorenzStable, settleStep, D);
+    const riseFall = this.computeDirection(sessionEdgePass && lorenzStableOk, !!input.navRules?.lorenzStable, settleStep, D, isNewLiveTick);
     const fmtPrice = input.price > 0 ? input.price.toFixed(input.pip) : "";
     const is1sSymbol = input.symbol.startsWith("1HZ");
     const pingThresholdMs = is1sSymbol ? 350 : 500;
@@ -1742,7 +1793,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const targetFresh = freshPool.includes(targetDigit);
     const navRulesEnabled = !!input.navRules && Object.values(input.navRules).some(Boolean);
     
-       const pMarkovDTarget = this.TD[currOffset + targetDigit];
+    const pMarkovDTarget = this.TD[currOffset + targetDigit];
     // Entry-delay tick probability (if entryDelay > 0, check step = entryDelay; otherwise step 1)
     let pMarkovDelayTarget = this.T1[currOffset + targetDigit];
     if (entryDelay > 1) {
@@ -1751,7 +1802,8 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       pMarkovDelayTarget = TDelay[currOffset + targetDigit];
     }
         // Evaluate exact settlement probabilities across Contracts 1..maxContracts
-    const contractProbs: { step: number; prob: number }[] = [{ step: settleStep, prob: pMarkovDTarget }];
+    const firstSettleTargetProb = this.TSettle[currOffset + targetDigit];
+    const contractProbs: { step: number; prob: number }[] = [{ step: settleStep, prob: firstSettleTargetProb }];
 
     const TContract = new Float64Array(100);
     for (let c = 1; c < totalContracts; c++) {
@@ -1929,8 +1981,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     }
 
         // Update previous-tick baselines ONLY when a new tick arrives (not on UI slider recompute)
-    const tickIdNow = input.tickId ?? -1;
-    if (tickIdNow < 0 || tickIdNow !== this.lastSlopeTickId) {
+    if (isNewLiveTick) {
       this.lastSlopeTickId = tickIdNow;
       for (let d = 0; d < 10; d++) {
         this.prevLandingProb[d] = digitMetrics[d].landingProb;
@@ -2344,6 +2395,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     lorenzFilterOn: boolean = false,
     settleStep: number = 2,
     duration: number = 1,
+    advanceLorenz: boolean = true,
   ): DirectionBlock {
     const avail = Math.min(this.deltaCount, this.bufferSize, 5000);
     const flat: DirectionBlock = {
@@ -2422,7 +2474,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     // 3. Dedicated Price-Increment (ΔS) Lorenz Attractor
     const latestDelta = this.deltas[(this.deltaCount - 1) % 5000];
     const prevPriceWingLeft = this.priceLorenzX < 0;
-    {
+    if (advanceLorenz) {
       const sigma = 10.0;
       const rho = 28.0;
       const beta = 8.0 / 3.0;
@@ -2444,9 +2496,10 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       this.priceLorenzX = clamp(this.priceLorenzX + dt * dx2, -40, 40);
       this.priceLorenzY = clamp(this.priceLorenzY + dt * dy2, -40, 40);
       this.priceLorenzZ = clamp(this.priceLorenzZ + dt * dz2, 0, 60);
+      this.lastPriceLorenzFlip = (this.priceLorenzX < 0) !== prevPriceWingLeft;
     }
     const priceWingRight = this.priceLorenzX >= 0;
-    const priceWingFlip = (this.priceLorenzX < 0) !== prevPriceWingLeft;
+    const priceWingFlip = this.lastPriceLorenzFlip;
 
     // 4. Current directional price run & latest price impulse strength (not early, not fading)
     let runLength = 0;

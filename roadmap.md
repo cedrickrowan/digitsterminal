@@ -9,3 +9,10 @@
 - [ ] Implement Over/Under boundary and middle-barrier probability structures, clamping, tie HOLD rules, and market-specific recommendation confluence.
 - [ ] Make ARM gate every audio and visual alert; invert Differs trigger semantics and streamline worker processing without duplicating analysis.
 - [ ] Add concrete regression tests and run project tests plus build diagnostics; report any verification limits honestly.
+
+### Current worker and probability repair
+- [ ] Restore navigator slope state and gate Lorenz stepping to new live ticks.
+- [ ] Reseed digit history without duplication and preserve matching price history for Rise/Fall.
+- [ ] Correct pre-arrival Hurst normalization and preserve the last worker context on seed/lookback recomputes.
+- [ ] Verify selected-duration landing probabilities and configured entry-delay/bot-jump DP behavior.
+- [ ] Resolve existing compile errors and run focused navigator tests.

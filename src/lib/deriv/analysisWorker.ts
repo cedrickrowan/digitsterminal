@@ -8,7 +8,7 @@
 // blocks, and the multi-market scanner snapshot evaluation).
 
 import { DigitEngine, type EngineReport } from "./engine";
-import { DigitsEngine, NAV_BUFFER_SIZE, type EngineResult } from "./navigator";
+import { DigitsEngine, NAV_BUFFER_SIZE, NAV_THRESHOLDS_DEFAULT, type EngineResult } from "./navigator";
 import { assetTypeOf, fusePreArrival, runPreArrivalAnalysis } from "./preArrival";
 import { applyContextWeights, hmmState, poissonClusterWeights, priceEma, volatilityState } from "./marketContext";
 import type { AppConfig, Market, NavRuleToggles, NavThresholds } from "./types";
@@ -19,7 +19,7 @@ type InMsg =
   | { type: "tick"; digit: number; ts: number; tickId: number; quote: number; pip: number; cfg: AppConfig; rttMs?: number; sessionEdgePct?: number; sessionSettledCount?: number }
   | { type: "recompute"; cfg: AppConfig; rttMs?: number; sessionEdgePct?: number; sessionSettledCount?: number }  
   | { type: "reset"; lookback: number }
-  | { type: "navSeed"; digits: number[]; size?: number }
+  | { type: "navSeed"; digits: number[]; prices?: number[]; size?: number }
   | { type: "navLookback"; size: number }
   | {
       type: "scanEval";
@@ -50,6 +50,9 @@ const workerPrices: number[] = [];
 const workerDeltas: number[] = [];
 let lastTickMeta: { digit: number; ts: number; tickId: number; quote: number; pip: number; rttMs?: number } | null = null;
 let lastCfg: AppConfig | null = null;
+let lastUnifiedPrior: number[] | undefined;
+let lastSessionEdgePct: number | undefined;
+let lastSessionSettledCount: number | undefined;
 
 const post = (msg: OutMsg) => (self as unknown as Worker).postMessage(msg);
 
@@ -87,6 +90,9 @@ self.onmessage = (e: MessageEvent<InMsg>) => {
       workerPrices.length = 0;
       workerDeltas.length = 0;
       lastTickMeta = null;
+      lastUnifiedPrior = undefined;
+      lastSessionEdgePct = undefined;
+      lastSessionSettledCount = undefined;
       postNavStatus();
       break;
     case "recompute": {
@@ -117,6 +123,9 @@ self.onmessage = (e: MessageEvent<InMsg>) => {
         const pre = runPreArrivalAnalysis(snap, workerDeltas, assetTypeOf(msg.cfg.symbol), msg.cfg.duration);
         unifiedPrior = pre.physics.ready ? fusePreArrival(ctxWeighted, pre.forecasts) : ctxWeighted;
       }
+      lastUnifiedPrior = unifiedPrior?.slice();
+      lastSessionEdgePct = msg.sessionEdgePct;
+      lastSessionSettledCount = msg.sessionSettledCount;
       const nav = ensureNav(msg.cfg.lookback);
       const navResult = nav.calculate({
         price: lastTickMeta.quote,
@@ -146,10 +155,16 @@ self.onmessage = (e: MessageEvent<InMsg>) => {
       postNavStatus();
       break; 
     }
-        case "navSeed": {
-      // Seed the navigator's exact FIFO buffer from history (dynamic size) and compute immediately.
-      const nav = ensureNav(msg.size);
+    case "navSeed": {
+      // Rebuild digits from history without appending to the prior FIFO. Preserve
+      // the price ring when history quotes are unavailable.
+      const previous = navEngine;
+      const target = Math.round(msg.size ?? previous?.capacity ?? NAV_BUFFER_SIZE);
+      const nav = new DigitsEngine(target);
+      if (previous) nav.copyStateFrom(previous);
       nav.seed(msg.digits.filter((d) => d >= 0 && d <= 9).slice(-nav.capacity));
+      if (msg.prices && msg.prices.length > 0) nav.seedPrices(msg.prices.slice(-nav.capacity));
+      navEngine = nav;
       postNavStatus();
       if (lastTickMeta && lastCfg) {
         const res = nav.calculate({
@@ -170,6 +185,9 @@ self.onmessage = (e: MessageEvent<InMsg>) => {
             entryDelayTicks: Number(lastCfg.navThresholds?.entryDelayTicks ?? 1),
             botJumpTicks: Number(lastCfg.navThresholds?.botJumpTicks ?? 3),
           },
+          unifiedPrior: lastUnifiedPrior,
+          sessionEdgePct: lastSessionEdgePct,
+          sessionSettledCount: lastSessionSettledCount,
           recomputeOnly: true,
         });
         post({ type: "nav", result: res ?? null });
@@ -199,6 +217,9 @@ self.onmessage = (e: MessageEvent<InMsg>) => {
             entryDelayTicks: Number(lastCfg.navThresholds?.entryDelayTicks ?? 1),
             botJumpTicks: Number(lastCfg.navThresholds?.botJumpTicks ?? 3),
           },
+          unifiedPrior: lastUnifiedPrior,
+          sessionEdgePct: lastSessionEdgePct,
+          sessionSettledCount: lastSessionSettledCount,
           recomputeOnly: true,
         });
         post({ type: "nav", result: res ?? null });
@@ -240,7 +261,8 @@ self.onmessage = (e: MessageEvent<InMsg>) => {
           predictDigit: msg.predictDigit,
           navRules: msg.navRules,
           navThresholds: {
-            ...msg.navThresholds,
+            ...NAV_THRESHOLDS_DEFAULT,
+            ...(msg.navThresholds ?? {}),
             // If empty, safety defaults to 1 tick. Otherwise, it obeys your input field perfectly!
             entryDelayTicks: Number(msg.navThresholds?.entryDelayTicks ?? 1),
             botJumpTicks: Number(msg.navThresholds?.botJumpTicks ?? 3),

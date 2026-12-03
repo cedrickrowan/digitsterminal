@@ -4,6 +4,9 @@ import { SYMBOLS } from "@/lib/deriv/types";
 import { snapLookback } from "@/lib/deriv/storage";
 
 const LOOKBACK_PRESETS = [3, 30, 60, 90, 150, 300, 600, 900];
+type NumericNavThresholdKey = {
+  [K in keyof NavThresholds]-?: NavThresholds[K] extends number | undefined ? K : never;
+}[keyof NavThresholds];
 
 interface Props {
   cfg: AppConfig;
@@ -17,8 +20,8 @@ interface Props {
 const NAV_RULE_META: {
   key: keyof NavRuleToggles;
   label: string;
-  thr?: keyof NavThresholds;
-  thrMax?: keyof NavThresholds;
+  thr?: NumericNavThresholdKey;
+  thrMax?: NumericNavThresholdKey;
   suffix?: string;
   step?: number;
 }[] = [
@@ -60,7 +63,7 @@ function ControlsImpl({ cfg, onChange, connected, onConnect, onDisconnect, armed
   const setNavRule = (k: keyof NavRuleToggles, v: boolean) =>
     onChange({ navRules: { ...cfg.navRules, [k]: v } });
 
-  const setNavThreshold = (k: keyof NavThresholds, v: number) => {
+  const setNavThreshold = (k: NumericNavThresholdKey, v: number) => {
     const next = { ...cfg.navThresholds } as unknown as Record<string, number>;
     next[k] = v;
     onChange({ navThresholds: next as unknown as NavThresholds });
@@ -227,7 +230,9 @@ function ControlsImpl({ cfg, onChange, connected, onConnect, onDisconnect, armed
       max={r.suffix === "%" ? 100 : undefined}
       className="w-16 rounded border border-input bg-background px-2 py-1 font-mono"
       value={cfg.navThresholds[r.thr]}
-      onChange={(e) => setNavThreshold(r.thr!, Number(e.target.value))}
+      onChange={(e) => {
+        if (r.thr) setNavThreshold(r.thr, Number(e.target.value));
+      }}
     />
    )}
    {r.thrMax && (
@@ -238,7 +243,9 @@ function ControlsImpl({ cfg, onChange, connected, onConnect, onDisconnect, armed
       max={100}
       className="w-16 rounded border border-input bg-background px-2 py-1 font-mono"
       value={cfg.navThresholds[r.thrMax]}
-      onChange={(e) => setNavThreshold(r.thrMax!, Number(e.target.value))}
+      onChange={(e) => {
+        if (r.thrMax) setNavThreshold(r.thrMax, Number(e.target.value));
+      }}
      />
      )}
               {r.suffix && <span className="text-muted-foreground">{r.suffix}</span>}

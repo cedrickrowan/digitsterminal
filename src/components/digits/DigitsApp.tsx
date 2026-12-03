@@ -110,6 +110,8 @@ export default function DigitsApp() {
   if (!gapsRef.current) gapsRef.current = new FloatRing(16);
   const priceSeriesRef = useRef<FloatRing | null>(null);
   if (!priceSeriesRef.current) priceSeriesRef.current = new FloatRing(20);
+  const navigatorPriceRef = useRef<FloatRing | null>(null);
+  if (!navigatorPriceRef.current) navigatorPriceRef.current = new FloatRing(MAX_BUFFER);
   const priceDeltasRef = useRef<FloatRing | null>(null);
   if (!priceDeltasRef.current) priceDeltasRef.current = new FloatRing(64);
 
@@ -472,7 +474,12 @@ export default function DigitsApp() {
     workerRef.current?.postMessage({ type: "navLookback", size: targetLookback });
     const seed = bufRef.current!.lastN(targetLookback);
     if (seed.length > 0) {
-      workerRef.current?.postMessage({ type: "navSeed", digits: seed, size: targetLookback });
+      workerRef.current?.postMessage({
+        type: "navSeed",
+        digits: seed,
+        prices: navigatorPriceRef.current?.toArray().slice(-targetLookback) ?? [],
+        size: targetLookback,
+      });
     }
     if (connected && clientRef.current && bufRef.current!.length < targetLookback) {
       clientRef.current.subscribeTicks(cfg.symbol, targetLookback);
@@ -507,6 +514,7 @@ export default function DigitsApp() {
     bufRef.current!.reset();
     gapsRef.current!.reset();
     priceSeriesRef.current!.reset();
+    navigatorPriceRef.current!.reset();
     priceDeltasRef.current!.reset();
     lastArrivalRef.current = 0;
     lastEpochRef.current = 0;
@@ -529,83 +537,7 @@ export default function DigitsApp() {
     scheduleRender();
   }, [cancelLeadUpFire, scheduleRender]);
   
-    const evaluateAndMaybeFire = useCallback(() => {
-    // Navigator (worker) is the single source of truth for alert, simulated, and live entries.
-    return;
-    const cfgNow = cfgRef.current;
-    if (cfgNow.mode === "alert") return;
-    if (cfgNow.market !== "matches" && cfgNow.market !== "differs") return;
-    const win = bufRef.current!.lastN(cfgNow.lookback);
-    if (win.length < 10) return;
-
-    // ---- STRICT ALERT GATES ----
-    // 1) Every enabled trigger rule must agree (AND, not OR).
-    if (enabledRuleCount(cfgNow) === 0) return;
-    const hits = evaluateRules({ window: win, cfg: cfgNow });
-    if (!allRulesAgree(cfgNow, hits)) return;
-    // 2) Ping gate by index type: 1s < 350ms, plain < 500ms.
-    {
-      const p = medianOf(pingMedianRef.current);
-      if (p <= 0 || p >= pingLimitFor(cfgNow.symbol)) return;
-    }
-
-    if (totalTicksRef.current - lastSignalTickRef.current < 3) return;
-    lastSignalTickRef.current = totalTicksRef.current;
-
-    const reason =
-      hits.map((h) => `${h.rule}:${h.detail}`).join(" · ") +
-      ` · conf ${(confRef.current * 100).toFixed(0)}%`;
-    const sig: Signal = {
-      id: Date.now() + Math.random(),
-      ts: Date.now(),
-      reason,
-      predicted: cfgNow.predictDigit,
-      market: cfgNow.market,
-      expected: confRef.current,
-      mode: cfgNow.mode,
-    };
-
-    if (!armedRef.current) {
-      pushSignal(sig);
-      return;
-    }
-
-    const median = medianOf(pingMedianRef.current);
-    const lastGap = lastArrivalRef.current ? performance.now() - lastArrivalRef.current : Number.POSITIVE_INFINITY;
-    // Slow feeds (2s indices, polled fallback) legitimately exceed the raw
-    // 800ms guard — scale the gap budget to the observed tick cadence.
-    const gapBudget = Math.max(cfgNow.safeGapMs, cadenceOf(cfgNow.symbol, gapsRef.current!.median()) * 1.6);
-    const networkUnsafe = !isFeedSafe({
-      connected: connectedRef.current,
-      staleGap: staleRef.current,
-      symbol: cfgNow.symbol,
-      rttMs: median,
-      lastArrivalAt: lastArrivalRef.current,
-      now: performance.now(),
-      gapBudgetMs: gapBudget,
-    });
-
-    if (networkUnsafe) {
-      pushSignal({ ...sig, reason: reason + " (aborted: net)" });
-      return;
-    }
-
-    const entryPrice = lastPriceRef.current;
-    const entryDelay = Math.max(0, Number(cfgNow.navThresholds?.entryDelayTicks ?? 1));
-    const settleHorizon = entryDelay + Math.max(1, cfgNow.duration);
-    pendingSimRef.current.push({
-      id: sig.id,
-      tickIndex: totalTicksRef.current + settleHorizon,
-      settleHorizon,
-      predicted: cfgNow.predictDigit,
-      entryPrice,
-      market: cfgNow.market,
-      barrier: cfgNow.barrier,
-    });
-    setOpenEntry({ price: entryPrice, tick: totalTicksRef.current });
-    setMatched(false);
-    pushSignal({ ...sig, entryPrice, entryTick: totalTicksRef.current });
-  }, [pushSignal, scheduleLeadUpFire]);
+  const evaluateAndMaybeFire = useCallback(() => {}, []);
 
     const resolveSims = useCallback((latestDigit: number) => {
     const idx = totalTicksRef.current;
@@ -669,14 +601,20 @@ export default function DigitsApp() {
         setConnState(state);
         setConnDetail(detail ? `${detail}` : attempt > 0 ? `attempt ${attempt}` : "");
       },
-      onHistory: (digits, last, sym) => {
+      onHistory: (digits, last, sym, _generation, historyPrices) => {
         // Isolation guard: ignore history for any symbol that is no longer selected.
         if (sym !== cfgRef.current.symbol) return;
-        // Strict filter: keep every digit 0-9 (including 0). Drop only sentinel -1 (parse failure).
-        const clean = digits.filter((d) => d !== null && d !== undefined && d >= 0 && d <= 9);
+        // Keep aligned valid digit/price pairs, including digit 0.
+        const history = digits
+          .map((digit, index) => ({ digit, price: historyPrices[index] }))
+          .filter((row) => row.digit !== null && row.digit !== undefined && row.digit >= 0 && row.digit <= 9 && Number.isFinite(row.price) && row.price > 0);
+        const clean = history.map((row) => row.digit);
+        const cleanPrices = history.map((row) => row.price);
         const ring = bufRef.current!;
         ring.reset();
         ring.pushMany(clean.slice(-MAX_BUFFER));
+        navigatorPriceRef.current!.reset();
+        for (const price of cleanPrices.slice(-MAX_BUFFER)) navigatorPriceRef.current!.push(price);
         totalTicksRef.current = ring.length;
         lastPriceRef.current = last;
         setLastPrice(last);
@@ -684,7 +622,12 @@ export default function DigitsApp() {
         workerRef.current?.postMessage({ type: "reset", lookback: cfgRef.current.lookback });
         workerRef.current?.postMessage({ type: "init", lookback: cfgRef.current.lookback, seed: clean.slice(-cfgRef.current.lookback) });
         // Navigator engine seeds its lookback-sized buffer from history.
-        workerRef.current?.postMessage({ type: "navSeed", digits: clean.slice(-(cfgRef.current.lookback)), size: cfgRef.current.lookback });
+        workerRef.current?.postMessage({
+          type: "navSeed",
+          digits: clean.slice(-cfgRef.current.lookback),
+          prices: cleanPrices.slice(-cfgRef.current.lookback),
+          size: cfgRef.current.lookback,
+        });
         scheduleRender();
       },
       onTick: (digit, quote, epoch, arrival, sym) => {
@@ -737,6 +680,7 @@ export default function DigitsApp() {
         bufRef.current!.push(digit);
         totalTicksRef.current++;
         lastPriceRef.current = quote;
+        navigatorPriceRef.current!.push(quote);
         setLastPrice(quote);
         // Price EMA + Δ volatility feed (fixed-size Float32 ring buffers).
         {
@@ -853,7 +797,7 @@ export default function DigitsApp() {
         split: { pEven: 0.5, pHigh: 0.5 },
         hc: { hot: [], cold: [], freq: flatFreq },
         rf: { up: 0.5, down: 0.5 },
-        ens: { posterior: new Array(10).fill(0.1), topDigit: 0, confidence: 0.1 },
+          ens: ensemblePredict([], 1),
         bigrams: [], trigrams: [],
       };
     }
@@ -920,6 +864,7 @@ export default function DigitsApp() {
         router: null,
               pre: {
           forecasts: [],
+          topDigit: 0,
           physics: {
             lyapunovExponent: 0,
             hurstExponent: 0,
@@ -1200,7 +1145,7 @@ export default function DigitsApp() {
                       ? navResult.marketRecProb
                       : Math.min(1, Number(context.weighted?.[cfg.predictDigit] ?? 0.10))))
           }
-          confidenceAdjust={engineReport?.confidenceAdjust}
+          confidenceAdjust={engineReport?.confidenceAdjust ?? null}
           highlight={
             cfg.market === "differs"
               ? (navResult?.digits?.[cfg.predictDigit]?.landingProb !== undefined
