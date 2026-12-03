@@ -68,7 +68,7 @@ export function volatilityState(deltas: number[]): {
 // argmax; no Viterbi decoding — the emission model is descriptive enough
 // for a filter and keeps the mobile budget tiny.
 export function hmmState(window: number[]): { state: HmmState; scores: Record<HmmState, number> } {
-  const w = window.slice(-50);
+  const w = window;
   const n = w.length;
   const scores: Record<HmmState, number> = {
     MEAN_REVERTING: 0.34,
@@ -111,7 +111,7 @@ export function hmmState(window: number[]): { state: HmmState; scores: Record<Hm
 // strongly from the uniform expectation get a stronger tilt (mean-reversion
 // away from over-emitted digits, boost toward under-emitted digits).
 export function poissonClusterWeights(window: number[]): number[] {
-  const w = window.slice(-100);
+  const w = window;
   const n = w.length;
   const out = new Array(10).fill(1);
   if (n < 20) return out;
