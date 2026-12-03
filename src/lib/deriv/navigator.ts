@@ -696,9 +696,9 @@ export class DigitsEngine {
 
   // Price-increment (ΔS) ring for the Rise/Fall engine — kept strictly
   // separate from digit modulo arithmetic.
-  private readonly prices = new Float32Array(64);
+  private readonly prices = new Float32Array(5000);
   private priceCount = 0;
-  private readonly deltas = new Float32Array(64);
+  private readonly deltas = new Float32Array(5000);
   private deltaCount = 0;
 
   // Transition matrix M (10x10)
@@ -707,7 +707,7 @@ export class DigitsEngine {
   private readonly scratchA: Float64Array = new Float64Array(100);
   private readonly scratchB: Float64Array = new Float64Array(100);
 
-    // Scratch vectors
+  // Scratch vectors
   private readonly freq100: Int32Array = new Int32Array(10);
   private readonly freqMicro: Int32Array = new Int32Array(10);
   private readonly freqTail: Int32Array = new Int32Array(10);
@@ -716,8 +716,8 @@ export class DigitsEngine {
   private prevPUnder: number = -1;
   private prevPEven: number = -1;
   private prevPOdd: number = -1;
-  private readonly prevRuleMetrics: Map<string, number> = new Map();
-  private lastSlopeTickId: number = -1;
+  private prevPRise: number = -1;
+  private prevPFall: number = -1;
 
   // Dynamic Programming state tables for exact multi-hit calculation.
   //   hit-count DP needs 10 × (requiredHits+1) ≤ 40 states,
@@ -832,16 +832,16 @@ export class DigitsEngine {
 
   /** Feed a raw price quote — updates the Rise/Fall ΔS ring. Digit-modulo
    *  statistics are untouched. */
-  public pushPrice(price: number): void {
+    public pushPrice(price: number): void {
     if (!Number.isFinite(price) || price <= 0) return;
     if (this.priceCount > 0) {
-      const delta = price - this.prices[(this.priceCount - 1) % 64];
+      const delta = price - this.prices[(this.priceCount - 1) % 5000];
       if (Number.isFinite(delta)) {
-        this.deltas[this.deltaCount % 64] = delta;
+        this.deltas[this.deltaCount % 5000] = delta;
         this.deltaCount++;
       }
     }
-    this.prices[this.priceCount % 64] = price;
+    this.prices[this.priceCount % 5000] = price;
     this.priceCount++;
   }
 
@@ -850,7 +850,7 @@ export class DigitsEngine {
     for (const d of digits) this.pushTick(d);
   }
 
-    public reset(): void {
+  public reset(): void {
     this.count = 0;
     this.priceCount = 0;
     this.deltaCount = 0;
@@ -867,6 +867,8 @@ export class DigitsEngine {
     this.prevPUnder = -1;
     this.prevPEven = -1;
     this.prevPOdd = -1;
+    this.prevPRise = -1;
+    this.prevPFall = -1;
     this.prevRuleMetrics.clear();
     this.lastSlopeTickId = -1;
   }
@@ -1686,7 +1688,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const evenTripleOk = lastIsEven && parityTripleRun >= 3 && parityTripleRun <= 6;
     const oddTripleOk = !lastIsEven && parityTripleRun >= 3 && parityTripleRun <= 6;
     const evenOdd = this.computeParity(currOffset, freshPool, sessionEdgePass && lorenzStableOk, zRun, parityTargetPct, evenTripleOk, oddTripleOk);
-    const riseFall = this.computeDirection(sessionEdgePass && lorenzStableOk, !!input.navRules?.lorenzStable);
+    const riseFall = this.computeDirection(sessionEdgePass && lorenzStableOk, !!input.navRules?.lorenzStable, settleStep, D);
     const fmtPrice = input.price > 0 ? input.price.toFixed(input.pip) : "";
     const is1sSymbol = input.symbol.startsWith("1HZ");
     const pingThresholdMs = is1sSymbol ? 350 : 500;
@@ -1929,6 +1931,10 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       if (evenOdd) {
         this.prevPEven = evenOdd.pEven;
         this.prevPOdd = evenOdd.pOdd;
+      }
+      if (riseFall) {
+        this.prevPRise = riseFall.pRise;
+        this.prevPFall = riseFall.pFall;
       }
       for (const h of navRuleHits) {
         if (h.metric !== undefined && h.slopeDir !== "none") {
@@ -2322,11 +2328,13 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
    *  ΔS = S_t − S_{t−1} — fully separated from digit modulo arithmetic.
    *  Tracks baseline vs micro-window up/down fractions (momentum), current
    *  directional run length, and dedicated ΔS Lorenz phase-space stability. */
-  private computeDirection(
+    private computeDirection(
     gatesPass: boolean = true,
     lorenzFilterOn: boolean = false,
+    settleStep: number = 2,
+    duration: number = 1,
   ): DirectionBlock {
-    const total = Math.min(this.deltaCount, 64);
+    const avail = Math.min(this.deltaCount, this.bufferSize, 5000);
     const flat: DirectionBlock = {
       pRise: 0.5,
       pFall: 0.5,
@@ -2339,47 +2347,78 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       prob: 0,
       velocity: 0,
     };
-    if (total < 5) return flat;
+    if (avail < 5) return flat;
 
-    // Baseline fractions over the whole ΔS ring (oldest → newest).
-    let up = 0;
-    let down = 0;
-    for (let i = 0; i < total; i++) {
-      const d = this.deltas[i % 64];
-      if (d > 0) up++;
-      else if (d < 0) down++;
+    const startIdx = this.deltaCount - avail;
+
+    // 1. True Price-Magnitude Gains vs Losses across your selected Lookback (ΔS in real price points)
+    let gainSum = 0;
+    let lossSum = 0;
+    let upCount = 0;
+    let downCount = 0;
+    let priceRuns = 1;
+    let prevSign = 0;
+    for (let k = 0; k < avail; k++) {
+      const d = this.deltas[(startIdx + k) % 5000];
+      if (d > 0) {
+        gainSum += d;
+        upCount++;
+      } else if (d < 0) {
+        lossSum += Math.abs(d);
+        downCount++;
+      }
+      const sign = d > 0 ? 1 : d < 0 ? -1 : 0;
+      if (sign !== 0) {
+        if (prevSign !== 0 && sign !== prevSign) priceRuns++;
+        prevSign = sign;
+      }
     }
-    const denom = up + down;
-    if (denom === 0) return flat;
-    const baselineUp = up / denom;
-    const baselineDown = down / denom;
+    const totalPriceMove = gainSum + lossSum;
+    const totalMoves = upCount + downCount;
+    if (totalPriceMove <= 0 || totalMoves === 0) return flat;
 
-    // Micro-window (last 12 increments) momentum.
-    const microN = Math.min(12, total);
-    let microUp = 0;
-    let microDown = 0;
-    for (let i = total - microN; i < total; i++) {
-      const d = this.deltas[i % 64];
-      if (d > 0) microUp++;
-      else if (d < 0) microDown++;
+    // Price-weighted baseline up/down share + average step size (ATR)
+    const baselineUp = gainSum / totalPriceMove;
+    const baselineDown = lossSum / totalPriceMove;
+    const avgStepSize = totalPriceMove / totalMoves;
+
+    // Price-direction Wald-Wolfowitz Runs Z-score (blocks UP-DOWN-UP-DOWN price whipsaw)
+    const muPR = (2.0 * upCount * downCount) / totalMoves + 1.0;
+    const varPR = (2.0 * upCount * downCount * (2.0 * upCount * downCount - totalMoves)) / Math.max(1, totalMoves * totalMoves * (totalMoves - 1));
+    const priceRunsZ = (priceRuns - muPR) / (Math.sqrt(Math.max(0, varPR)) + 1e-6);
+    const priceClusteringOk = priceRunsZ <= 0.5;
+
+    // 2. Micro-Pulse True Price Velocity (8..25 ticks in real price points)
+    const microN = Math.min(this.microWindow, avail);
+    const microStart = this.deltaCount - microN;
+    let microGain = 0;
+    let microLoss = 0;
+    for (let k = 0; k < microN; k++) {
+      const d = this.deltas[(microStart + k) % 5000];
+      if (d > 0) microGain += d;
+      else if (d < 0) microLoss += Math.abs(d);
     }
-    const microDenom = microUp + microDown || 1;
-    const microUpFrac = microUp / microDenom;
-    const microDownFrac = microDown / microDenom;
-    const momentumRise = microUpFrac - baselineUp;
-    const momentumFall = microDownFrac - baselineDown;
+    const microMoveTotal = microGain + microLoss;
+    const microUpShare = microMoveTotal > 0 ? microGain / microMoveTotal : baselineUp;
+    const microDownShare = microMoveTotal > 0 ? microLoss / microMoveTotal : baselineDown;
+    const momentumRise = microUpShare - baselineUp;
+    const momentumFall = microDownShare - baselineDown;
 
-    // Step dedicated Price-Increment (ΔS) Lorenz Attractor (RK2 midpoint, σ=10, ρ=28, β=8/3)
-    const latestDelta = this.deltas[(this.deltaCount - 1) % 64];
+    // Net price stretch in ATR units (blocks over-stretched snapback tops/bottoms)
+    const netMicroStretchAtr = avgStepSize > 0 ? Math.abs(microGain - microLoss) / (avgStepSize * Math.sqrt(microN)) : 0;
+    const notOverstretched = netMicroStretchAtr <= 2.2;
+
+    // 3. Dedicated Price-Increment (ΔS) Lorenz Attractor
+    const latestDelta = this.deltas[(this.deltaCount - 1) % 5000];
     const prevPriceWingLeft = this.priceLorenzX < 0;
     {
       const sigma = 10.0;
       const rho = 28.0;
       const beta = 8.0 / 3.0;
       const dt = 0.015;
-      const drive = latestDelta > 0 ? 2.5 : latestDelta < 0 ? -2.5 : 0.0;
+      const normDrive = avgStepSize > 0 ? clamp(latestDelta / avgStepSize, -2.5, 2.5) : 0.0;
 
-      const dx1 = sigma * (this.priceLorenzY - this.priceLorenzX) + drive;
+      const dx1 = sigma * (this.priceLorenzY - this.priceLorenzX) + normDrive;
       const dy1 = this.priceLorenzX * (rho - this.priceLorenzZ) - this.priceLorenzY;
       const dz1 = this.priceLorenzX * this.priceLorenzY - beta * this.priceLorenzZ;
 
@@ -2387,7 +2426,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       const my = this.priceLorenzY + 0.5 * dt * dy1;
       const mz = this.priceLorenzZ + 0.5 * dt * dz1;
 
-      const dx2 = sigma * (my - mx) + drive;
+      const dx2 = sigma * (my - mx) + normDrive;
       const dy2 = mx * (rho - mz) - my;
       const dz2 = mx * my - beta * mz;
 
@@ -2398,15 +2437,11 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const priceWingRight = this.priceLorenzX >= 0;
     const priceWingFlip = (this.priceLorenzX < 0) !== prevPriceWingLeft;
 
-    // Momentum-adjusted horizon probability.
-    const pRise = clamp(baselineUp + 0.6 * momentumRise, 0.05, 0.95);
-    const pFall = 1 - pRise;
-
-    // Current directional run length (trailing same-sign increments).
+    // 4. Current directional price run & latest price impulse strength (not early, not fading)
     let runLength = 0;
     let runDir: DirectionBlock["runDir"] = "FLAT";
-    for (let i = total - 1; i >= 0; i--) {
-      const d = this.deltas[i % 64];
+    for (let k = avail - 1; k >= 0; k--) {
+      const d = this.deltas[(startIdx + k) % 5000];
       if (d === 0) break;
       const dir = d > 0 ? "UP" : "DOWN";
       if (runDir === "FLAT") {
@@ -2416,28 +2451,75 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
         runLength++;
       } else break;
     }
+    const latestStepStrong = Math.abs(latestDelta) >= avgStepSize * 0.75;
+    const sweetSpotPriceRun = runLength >= 2 && runLength <= 5 && latestStepStrong;
+
+    // 5. Horizon-projected probability across Entry Delay + Duration (settleStep)
+    const decay = Math.pow(0.94, Math.max(0, settleStep - 1));
+    const horizonBoost = Math.sqrt(Math.max(1, duration));
+    const rawEdge = ((baselineUp - 0.5) + 0.6 * momentumRise) * decay * Math.min(1.6, 0.85 + 0.15 * horizonBoost);
+    const pRise = clamp(0.5 + rawEdge, 0.05, 0.95);
+    const pFall = 1 - pRise;
+
+    const activeLookback = Math.max(5, avail);
+    const activePulse = Math.max(3, microN);
+    const minEdgeRequired = clamp(0.24 / Math.sqrt(activeLookback), 0.01, 0.06);
+    const minMomentum = clamp(0.08 / Math.sqrt(activePulse), 0.008, 0.03);
+    const maxMomentum = clamp(1.45 / Math.sqrt(activePulse), 0.08, 0.35);
+
+    const riseRising = this.prevPRise < 0 || pRise > this.prevPRise + 1e-6;
+    const fallRising = this.prevPFall < 0 || pFall > this.prevPFall + 1e-6;
+
+    const lorenzRiseOk = !lorenzFilterOn || (!priceWingFlip && priceWingRight);
+    const lorenzFallOk = !lorenzFilterOn || (!priceWingFlip && !priceWingRight);
+
+    const riseSafe =
+      gatesPass &&
+      lorenzRiseOk &&
+      priceClusteringOk &&
+      notOverstretched &&
+      runDir === "UP" &&
+      sweetSpotPriceRun &&
+      riseRising &&
+      pRise >= 0.5 + minEdgeRequired &&
+      momentumRise >= minMomentum &&
+      momentumRise <= maxMomentum;
+
+    const fallSafe =
+      gatesPass &&
+      lorenzFallOk &&
+      priceClusteringOk &&
+      notOverstretched &&
+      runDir === "DOWN" &&
+      sweetSpotPriceRun &&
+      fallRising &&
+      pFall >= 0.5 + minEdgeRequired &&
+      momentumFall >= minMomentum &&
+      momentumFall <= maxMomentum;
 
     let rec: DirectionBlock["rec"] = "HOLD";
-    let prob = 0;
-    let velocity = 0;
-    const riseScore = pRise + Math.max(0, momentumRise);
-    const fallScore = pFall + Math.max(0, momentumFall);
-    if (riseScore >= fallScore) {
+    let prob = Math.max(pRise, pFall);
+    let velocity = pRise >= pFall ? momentumRise : momentumFall;
+
+    if (riseSafe && (!fallSafe || pRise >= pFall)) {
       rec = "RISE";
       prob = pRise;
       velocity = momentumRise;
-    } else {
+    } else if (fallSafe) {
       rec = "FALL";
       prob = pFall;
       velocity = momentumFall;
+    } else {
+      rec = "HOLD";
+      if (pRise >= pFall) {
+        prob = pRise;
+        velocity = momentumRise;
+      } else {
+        prob = pFall;
+        velocity = momentumFall;
+      }
     }
-    if (Math.abs(pRise - 0.5) < 0.02 && Math.abs(momentumRise) < 0.05) rec = "HOLD";
-    if (!gatesPass) rec = "HOLD";
-    if (lorenzFilterOn) {
-      if (priceWingFlip) rec = "HOLD";
-      else if (rec === "RISE" && !priceWingRight) rec = "HOLD";
-      else if (rec === "FALL" && priceWingRight) rec = "HOLD";
-    }
+
     return {
       pRise,
       pFall,
@@ -2452,3 +2534,4 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     };
   }
 }
+
