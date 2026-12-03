@@ -1608,19 +1608,17 @@ export class DigitsEngine {
     const rawMaxContracts = input.navThresholds?.maxContracts;
     const totalContracts = Number.isFinite(rawMaxContracts) ? Math.min(20, Math.max(1, Math.floor(rawMaxContracts!))) : 5;
 
-    for (let d = 0; d < 10; d++) {
+        for (let d = 0; d < 10; d++) {
       const landingProb = this.TD[currOffset + d];
 
-      // Exact D consecutive appearances: M(s0, d) * M(d, d)^(D-1)
-      const pFirst = this.T1[currOffset + d];
-      const pStay = this.T1[d * 10 + d];
-      const consecProb = pFirst * Math.pow(pStay, D - 1);
-
-      // Exact Multi-Appearance via Dynamic Programming
+      // Exact Multi-Appearance & Consecutive Run via Dynamic Programming (aligned with Entry Delay, Duration, Bot Jump & Max Contracts)
       const multiHitProb = this.computeHitCountProb(currDigit, d, D, 2, this.dpHitA, this.dpHitB, botJump, entryDelay, totalContracts);
       const threeHitProb = this.computeHitCountProb(currDigit, d, D, 3, this.dpHitB, this.dpHitA, botJump, entryDelay, totalContracts);
       const pairProb = this.computeRunAtLeastOnce(currDigit, d, D, 2, this.dpRunA, this.dpRunB, botJump, entryDelay, totalContracts);
       const tripleProb = this.computeRunAtLeastOnce(currDigit, d, D, 3, this.dpRunB, this.dpRunA, botJump, entryDelay, totalContracts);
+      const consecProb = D <= 1
+        ? landingProb
+        : this.computeRunAtLeastOnce(currDigit, d, D, D, this.dpRunA, this.dpRunB, botJump, entryDelay, Math.max(D, totalContracts));
       digitMetrics.push({
         digit: d,
         landingProb,
