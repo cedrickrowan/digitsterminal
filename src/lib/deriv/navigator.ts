@@ -845,9 +845,20 @@ export class DigitsEngine {
     this.priceCount++;
   }
 
-  /** Seed the buffer from history (oldest → newest). */
+    /** Seed the buffer from history (oldest → newest). */
   public seed(digits: number[]): void {
     for (const d of digits) this.pushTick(d);
+  }
+
+  /** Copy existing buffered ticks & prices when resizing Lookback so seeding never resets to 0. */
+  public copyStateFrom(other: DigitsEngine): void {
+    const n = Math.min(other.count, other.bufferSize);
+    for (let i = 0; i < n; i++) this.pushTick(other.buffer[i]);
+    const pAvail = Math.min(other.priceCount, 5000);
+    const pStart = other.priceCount - pAvail;
+    for (let i = 0; i < pAvail; i++) {
+      this.pushPrice(other.prices[(pStart + i) % 5000]);
+    }
   }
 
   public reset(): void {
