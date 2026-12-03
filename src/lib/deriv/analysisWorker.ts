@@ -57,11 +57,16 @@ const postNavStatus = () => {
   post({ type: "navStatus", filled: navEngine?.filled ?? 0, size: navEngine?.capacity ?? 0 });
 };
 
-/** Recreate the navigator when the requested buffer size differs (dynamic
- *  lookback: 25 / 50 / 100). */
+/** Recreate the navigator when the requested buffer size differs while
+ *  preserving existing buffered ticks & prices so seeding never resets to 0. */
 const ensureNav = (size: number | undefined) => {
   const target = Math.round(size ?? NAV_BUFFER_SIZE);
-  if (!navEngine || navEngine.capacity !== target) navEngine = new DigitsEngine(target);
+  if (!navEngine || navEngine.capacity !== target) {
+    const prev = navEngine;
+    navEngine = new DigitsEngine(target);
+    if (prev) navEngine.copyStateFrom(prev);
+    postNavStatus();
+  }
   return navEngine;
 };
 
@@ -136,6 +141,7 @@ self.onmessage = (e: MessageEvent<InMsg>) => {
         });
 
       post({ type: "nav", result: navResult ?? null });
+      postNavStatus();
       break; 
     }
     case "navSeed": {
@@ -146,9 +152,8 @@ self.onmessage = (e: MessageEvent<InMsg>) => {
       break;
     }
     case "navLookback": {
-      // Lookback changed → fresh navigator at the new size; the UI re-seeds
-      // it from the main-thread ring buffer immediately after.
-      navEngine = new DigitsEngine(msg.size);
+      // Resize navigator while keeping existing buffered ticks & prices intact.
+      ensureNav(msg.size);
       postNavStatus();
       break;
     }
