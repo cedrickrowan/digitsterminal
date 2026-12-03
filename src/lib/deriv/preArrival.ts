@@ -138,25 +138,24 @@ export function runPreArrivalAnalysis(
   const lyapunovExponent = 1.0;
   const isSystemLockingIntoLoop = false;
 
-  // ---- FORMULA 3: HURST RESCALED-RANGE MEMORY RATIO ----
-  const hurstSize = Math.min(24, len);
-  const hurstSegment = ticksBuffer.slice(-hurstSize);
+    // ---- FORMULA 3: HURST RESCALED-RANGE MEMORY RATIO (full Lookback) ----
+  const hurstSize = len;
   let sumHurst = 0;
-  for (let i = 0; i < hurstSize; i++) sumHurst += hurstSegment[i];
+  for (let i = 0; i < hurstSize; i++) sumHurst += ticksBuffer[i];
   const avgHurst = sumHurst / hurstSize;
   let cumulativeDeviation = 0;
   let maxDev = 0;
   let minDev = 0;
   for (let i = 0; i < hurstSize; i++) {
-    cumulativeDeviation += hurstSegment[i] - avgHurst;
+    cumulativeDeviation += ticksBuffer[i] - avgHurst;
     if (cumulativeDeviation > maxDev) maxDev = cumulativeDeviation;
     if (cumulativeDeviation < minDev) minDev = cumulativeDeviation;
   }
   const range = maxDev - minDev;
   let varianceSum = 0;
-  for (let i = 0; i < hurstSize; i++) varianceSum += Math.pow(hurstSegment[i] - avgHurst, 2);
+  for (let i = 0; i < hurstSize; i++) varianceSum += Math.pow(ticksBuffer[i] - avgHurst, 2);
   const stDev = Math.sqrt(varianceSum / hurstSize) || 0.0001;
-  const hurstExponent = Math.log((range || 0.0001) / stDev) / Math.log(24);
+  const hurstExponent = Math.min(0.95, Math.max(0.05, Math.log((range || 0.0001) / stDev) / Math.log(Math.max(4, hurstSize * 0.5))));
   const isStreamHighlyPersistent = hurstExponent > 0.55;
 
   // ---- FORMULA 4: PURE STOCHASTIC INTERVAL BALANCE (Replaces Fourier wave) ----
@@ -209,9 +208,8 @@ export function runPreArrivalAnalysis(
     let recentHits = 0;
     for (let i = len - satWindow; i < len; i++) if (ticksBuffer[i] === d) recentHits++;
 
-    const actWindow = Math.min(50, len);
-    let activityHits = 0;
-    for (let i = len - actWindow; i < len; i++) if (ticksBuffer[i] === d) activityHits++;
+        let activityHits = 0;
+    for (let i = 0; i < len; i++) if (ticksBuffer[i] === d) activityHits++;
     const isInactiveState = activityHits === 0;
 
     const isExhaustedState = explicitCurrentStreakCount >= 3 || recentHits >= 3;
@@ -231,8 +229,7 @@ export function runPreArrivalAnalysis(
 
     let finalScore = baseAccuracy;
     if (isExhaustedState) finalScore = baseAccuracy * 0.01;
-    else if (isInactiveState) finalScore = baseAccuracy * 0.15;
-    else if (recentHits === 2) finalScore = baseAccuracy * 0.55; 
+    else if (recentHits === 2) finalScore = baseAccuracy * 0.55;
     const prob = Math.min(Math.round(finalScore * 10) / 10, 99.9);
 
     output[d] = {
