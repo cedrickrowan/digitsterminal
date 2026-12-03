@@ -1053,6 +1053,7 @@ export default function DigitsApp() {
         duration: cfgNow.duration,
         market: cfgNow.market,
         barrier: cfgNow.barrier,
+        lookback: cfgNow.lookback,
         rttMs: f.rttMs,
         predictDigit: cfgNow.predictDigit,
         navRules: cfgNow.navRules,
