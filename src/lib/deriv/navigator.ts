@@ -2066,48 +2066,7 @@ export class DigitsEngine {
     const zoneRunsZ = (zRuns - muZR) / (Math.sqrt(Math.max(0, varZR)) + 1e-6);
     const zoneClusteringOk = zoneRunsZ <= 0.5;
 
-    // 2. Direct Zone Markov Persistence: P(Over -> Over) and P(Under -> Under)
-    let ooTrans = 0, oTotal = 0, uuTrans = 0, uTotal = 0;
-    for (let i = 0; i < N - 1; i++) {
-      const a = this.buffer[i];
-      const b = this.buffer[i + 1];
-      if (a > barrier) {
-        oTotal++;
-        if (b > barrier) ooTrans++;
-      } else if (a < barrier) {
-        uTotal++;
-        if (b < barrier) uuTrans++;
-      }
-    }
-    const pOverPersist = oTotal >= 4 ? ooTrans / oTotal : fairOver;
-    const pUnderPersist = uTotal >= 4 ? uuTrans / uTotal : fairUnder;
-    const overPersistOk = barrier < 9 && pOverPersist >= fairOver + 0.015;
-    const underPersistOk = barrier > 0 && pUnderPersist >= fairUnder + 0.015;
-
-    // 3. Barrier-calibrated trailing zone cluster run (minRun..maxRun)
-    const lastDigit = this.buffer[N - 1];
-    let overRun = 0;
-    if (lastDigit > barrier) {
-      for (let i = N - 1; i >= 0; i--) {
-        if (this.buffer[i] > barrier) overRun++;
-        else break;
-      }
-    }
-    let underRun = 0;
-    if (lastDigit < barrier) {
-      for (let i = N - 1; i >= 0; i--) {
-        if (this.buffer[i] < barrier) underRun++;
-        else break;
-      }
-    }
-    const overMinRun = fairOver >= 0.5 ? 3 : fairOver >= 0.2 ? 2 : 1;
-    const overMaxRun = fairOver >= 0.8 ? 8 : fairOver >= 0.5 ? 6 : fairOver >= 0.2 ? 4 : 2;
-    const underMinRun = fairUnder >= 0.5 ? 3 : fairUnder >= 0.2 ? 2 : 1;
-    const underMaxRun = fairUnder >= 0.8 ? 8 : fairUnder >= 0.5 ? 6 : fairUnder >= 0.2 ? 4 : 2;
-    const overClusterOk = overRun >= overMinRun && overRun <= overMaxRun;
-    const underClusterOk = underRun >= underMinRun && underRun <= underMaxRun;
-
-    // 4. Exact Lookback-driven edge & micro-pulse momentum band
+        // 2. Exact Lookback-driven edge & micro-pulse momentum band
     const activeLookback = Math.max(3, this.bufferSize);
     const activePulse = Math.max(3, microN);
     const minEdgeRequired = clamp(0.24 / Math.sqrt(activeLookback), 0.008, 0.06);
@@ -2129,8 +2088,6 @@ export class DigitsEngine {
       sessionEdgePass &&
       !tieBlocked &&
       zoneClusteringOk &&
-      overClusterOk &&
-      overPersistOk &&
       overRising &&
       barrier < 9 &&
       pOver >= requiredOverProb &&
@@ -2141,8 +2098,6 @@ export class DigitsEngine {
       sessionEdgePass &&
       !tieBlocked &&
       zoneClusteringOk &&
-      underClusterOk &&
-      underPersistOk &&
       underRising &&
       barrier > 0 &&
       pUnder >= requiredUnderProb &&
