@@ -59,7 +59,9 @@ export interface EngineTickInput {
   unifiedPrior?: number[];
   /** Live session scorecard edge % (realized - expected) and settled count. */
   sessionEdgePct?: number;
-  sessionSettledCount?: number;
+sessionSettledCount?: number;
+/** When true, re-evaluates existing buffer without pushing a duplicate tick. */
+recomputeOnly?: boolean;
 }
 export interface DigitMetrics {
   digit: number;
@@ -1160,10 +1162,12 @@ export class DigitsEngine {
       digit = DigitsEngine.extractDigit(input.price, input.pip);
       if (digit === -1) return null;
     }
-    this.pushTick(digit);
-    this.pushPrice(input.price);
+    if (!input.recomputeOnly) {
+  this.pushTick(digit);
+  this.pushPrice(input.price);
+}
 
-    if (this.count < Math.min(this.bufferSize, 21)) return null;
+if (this.count < Math.min(this.bufferSize, 21)) return null;
     return this.computeAll(digit, input, t0);
   }
 
@@ -1171,13 +1175,18 @@ export class DigitsEngine {
    *  newest) WITHOUT touching the live buffer. The buffer is filled exactly
    *  with the snapshot digits, so the newest digit is the current state s0. */
   public evaluateSnapshot(digits: number[], prices: number[], input: EngineTickInput): EngineResult | null {
-    if (digits.length < this.bufferSize) return null;
-    this.reset();
-    for (let i = 0; i < digits.length; i++) this.pushTick(digits[i]);
-    for (let i = 0; i < prices.length; i++) this.pushPrice(prices[i]);
-    const last = digits[digits.length - 1];
-    return this.computeAll(last, input, performance.now());
+  if (digits.length < this.bufferSize) return null;
+  this.reset();
+  const n = digits.length;
+  for (let i = 0; i < n - 1; i++) this.pushTick(digits[i]);
+  for (let i = 0; i < Math.max(0, prices.length - 1); i++) this.pushPrice(prices[i]);
+  if (n - 1 >= Math.min(this.bufferSize, 21)) {
+    this.computeAll(digits[n - 2], { ...input, tickId: 1 }, performance.now());
   }
+  this.pushTick(digits[n - 1]);
+  if (prices.length > 0) this.pushPrice(prices[prices.length - 1]);
+  return this.computeAll(digits[n - 1], { ...input, tickId: 2 }, performance.now());
+}
 
   /** Full engine pipeline — assumes the buffer is already filled with the
    *  newest observation last and that `digit` equals that observation. */
