@@ -1675,8 +1675,8 @@ export class DigitsEngine {
       if ((this.buffer[i] % 2 === 0) === lastIsEven) parityTripleRun++;
       else break;
     }
-    const evenTripleOk = lastIsEven && parityTripleRun >= 3;
-    const oddTripleOk = !lastIsEven && parityTripleRun >= 3;
+    const evenTripleOk = lastIsEven && parityTripleRun >= 3 && parityTripleRun <= 6;
+    const oddTripleOk = !lastIsEven && parityTripleRun >= 3 && parityTripleRun <= 6;
     const evenOdd = this.computeParity(currOffset, freshPool, sessionEdgePass && lorenzStableOk, zRun, parityTargetPct, evenTripleOk, oddTripleOk);
     const riseFall = this.computeDirection(sessionEdgePass && lorenzStableOk, !!input.navRules?.lorenzStable);
     const fmtPrice = input.price > 0 ? input.price.toFixed(input.pip) : "";
@@ -2212,8 +2212,26 @@ export class DigitsEngine {
     const userFloor = Number.isFinite(parityTargetPct) ? clamp(parityTargetPct! / 100, 0.05, 0.98) : 0;
     const requiredParityProb = Math.max(0.5 + minEdgeRequired, userFloor > 0.5 ? userFloor : 0);
 
-    // Pair/streak clustering gate: blocks choppy E-O-E-O alternation
+        // Pair/streak clustering gate: blocks choppy E-O-E-O alternation
     const pairClusteringActive = runsZScore <= 0.5;
+
+    // Direct 2-state Parity Markov Persistence: P(Even -> Even) and P(Odd -> Odd)
+    let eeTrans = 0, eTotal = 0, ooTrans = 0, oTotal = 0;
+    for (let i = 0; i < N - 1; i++) {
+      const aEven = this.buffer[i] % 2 === 0;
+      const bEven = this.buffer[i + 1] % 2 === 0;
+      if (aEven) {
+        eTotal++;
+        if (bEven) eeTrans++;
+      } else {
+        oTotal++;
+        if (!bEven) ooTrans++;
+      }
+    }
+    const pEvenPersist = eTotal >= 4 ? eeTrans / eTotal : 0.5;
+    const pOddPersist = oTotal >= 4 ? ooTrans / oTotal : 0.5;
+    const evenPersistOk = pEvenPersist >= 0.52;
+    const oddPersistOk = pOddPersist >= 0.52;
 
     // Strict tick-over-tick rising slope gate:
     // Only triggers when the predicted parity side's percentage is actively increasing on this tick
@@ -2223,6 +2241,7 @@ export class DigitsEngine {
       sessionEdgePass &&
       pairClusteringActive &&
       evenTripleOk &&
+      evenPersistOk &&
       evenRising &&
       pEven >= requiredParityProb &&
       momentumEven >= minMomentum &&
@@ -2232,6 +2251,7 @@ export class DigitsEngine {
       sessionEdgePass &&
       pairClusteringActive &&
       oddTripleOk &&
+      oddPersistOk &&
       oddRising &&
       pOdd >= requiredParityProb &&
       momentumOdd >= minMomentum &&
