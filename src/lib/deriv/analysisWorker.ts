@@ -31,6 +31,7 @@ type InMsg =
       duration: number;
       market: Market;
       barrier: number;
+      lookback?: number;
       rttMs: number;
       predictDigit?: number;
       navRules?: NavRuleToggles;
@@ -131,7 +132,9 @@ self.onmessage = (e: MessageEvent<InMsg>) => {
         unifiedPrior,
         sessionEdgePct: msg.sessionEdgePct,
         sessionSettledCount: msg.sessionSettledCount,
-      });
+        recomputeOnly: true,
+        });
+
       post({ type: "nav", result: navResult ?? null });
       break; 
     }
@@ -154,8 +157,11 @@ self.onmessage = (e: MessageEvent<InMsg>) => {
       // dedicated throwaway engine (the live buffer is never touched).
       const digits = msg.digits.filter((d) => d >= 0 && d <= 9);
       let result: EngineResult | null = null;
-      if (digits.length >= 21) {
-        const scanEngine = new DigitsEngine(digits.length);
+      const targetLookback = Math.max(21, Math.min(digits.length, Math.round(msg.lookback ?? digits.length)));
+      if (digits.length >= targetLookback) {
+        const scanDigits = digits.slice(-targetLookback);
+        const scanPrices = msg.prices.slice(-targetLookback);
+        const scanEngine = new DigitsEngine(targetLookback);
         const deltas: number[] = [];
         for (let i = 1; i < msg.prices.length; i++) {
           deltas.push(Math.abs(msg.prices[i] - msg.prices[i - 1]));
@@ -169,8 +175,8 @@ self.onmessage = (e: MessageEvent<InMsg>) => {
             unifiedPrior = sum > 0 ? rawPrior.map((p) => p / sum) : undefined;
           }
         }
-                result = scanEngine.evaluateSnapshot(digits, msg.prices, {
-          price: msg.prices[msg.prices.length - 1] ?? 0,
+         result = scanEngine.evaluateSnapshot(scanDigits, scanPrices, {
+          price: scanPrices[scanPrices.length - 1] ?? 0,
           pip: msg.pip,
           epoch: 0,
           duration: msg.duration,
