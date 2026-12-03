@@ -2002,31 +2002,23 @@ export class DigitsEngine {
    *    Barrier 0: Over 0 only (digits 1-9 win, 0 loses). P(Under) = 0.
    *    Barrier 9: Under 9 only (digits 0-8 win, 9 loses). P(Over) = 0.
    */
-       private computeOverUnder(
+    private computeOverUnder(
     currOffset: number,
     barrier: number,
     deadZoneLimit = NAV_TIE_DEAD_ZONE,
-    freshPool: number[] = [],
+    _freshPool: number[] = [],
     sessionEdgePass: boolean = true,
-    runsZScore: number = 0,
+    _runsZScore: number = 0,
     ouTargetPct?: number,
   ): OverUnderBlock {
     const N = Math.min(this.count, this.bufferSize);
     let rawOver = 0.0;
     let rawUnder = 0.0;
-    let freshOverCount = 0;
-    let freshUnderCount = 0;
 
     for (let d = 0; d < 10; d++) {
       const p = this.TD[currOffset + d];
-      const isFresh = freshPool.includes(d);
-      if (d > barrier) {
-        rawOver += p;
-        if (isFresh) freshOverCount++;
-      } else if (d < barrier) {
-        rawUnder += p;
-        if (isFresh) freshUnderCount++;
-      }
+      if (d > barrier) rawOver += p;
+      else if (d < barrier) rawUnder += p;
     }
     const pTie = this.TD[currOffset + barrier];
     const pOver = rawOver;
@@ -2053,19 +2045,69 @@ export class DigitsEngine {
     const momentumOver = microOver - baselineOver;
     const momentumUnder = microUnder - baselineUnder;
 
-    // Fresh (anti-tired) digit density on each side
-    const overDigitsTotal = Math.max(1, 9 - barrier);
-    const underDigitsTotal = Math.max(1, barrier);
-    const overFreshRatio = barrier < 9 ? freshOverCount / overDigitsTotal : 0;
-    const underFreshRatio = barrier > 0 ? freshUnderCount / underDigitsTotal : 0;
-    const overFreshOk = freshOverCount >= 1 && (barrier === 0 || overFreshRatio >= underFreshRatio);
-    const underFreshOk = freshUnderCount >= 1 && (barrier === 9 || underFreshRatio >= overFreshRatio);
-
     // Exact uniform random baselines for the selected barrier (0..9)
     const fairOver = (9 - barrier) / 10;
     const fairUnder = barrier / 10;
 
-    // Exact Lookback-driven edge & micro-pulse momentum band
+    // 1. Barrier-specific Wald-Wolfowitz Zone Runs Z-score (blocks OVER-UNDER-OVER-UNDER chop)
+    let zRuns = 1;
+    let nOverSide = 0;
+    let nNotOverSide = 0;
+    for (let i = 0; i < N; i++) {
+      const isOv = this.buffer[i] > barrier;
+      if (isOv) nOverSide++;
+      else nNotOverSide++;
+      if (i > 0 && isOv !== (this.buffer[i - 1] > barrier)) zRuns++;
+    }
+    const muZR = (2.0 * nOverSide * nNotOverSide) / Math.max(1, N) + 1.0;
+    const varZR =
+      (2.0 * nOverSide * nNotOverSide * (2.0 * nOverSide * nNotOverSide - N)) /
+      Math.max(1, N * N * (N - 1));
+    const zoneRunsZ = (zRuns - muZR) / (Math.sqrt(Math.max(0, varZR)) + 1e-6);
+    const zoneClusteringOk = zoneRunsZ <= 0.5;
+
+    // 2. Direct Zone Markov Persistence: P(Over -> Over) and P(Under -> Under)
+    let ooTrans = 0, oTotal = 0, uuTrans = 0, uTotal = 0;
+    for (let i = 0; i < N - 1; i++) {
+      const a = this.buffer[i];
+      const b = this.buffer[i + 1];
+      if (a > barrier) {
+        oTotal++;
+        if (b > barrier) ooTrans++;
+      } else if (a < barrier) {
+        uTotal++;
+        if (b < barrier) uuTrans++;
+      }
+    }
+    const pOverPersist = oTotal >= 4 ? ooTrans / oTotal : fairOver;
+    const pUnderPersist = uTotal >= 4 ? uuTrans / uTotal : fairUnder;
+    const overPersistOk = barrier < 9 && pOverPersist >= fairOver + 0.015;
+    const underPersistOk = barrier > 0 && pUnderPersist >= fairUnder + 0.015;
+
+    // 3. Barrier-calibrated trailing zone cluster run (minRun..maxRun)
+    const lastDigit = this.buffer[N - 1];
+    let overRun = 0;
+    if (lastDigit > barrier) {
+      for (let i = N - 1; i >= 0; i--) {
+        if (this.buffer[i] > barrier) overRun++;
+        else break;
+      }
+    }
+    let underRun = 0;
+    if (lastDigit < barrier) {
+      for (let i = N - 1; i >= 0; i--) {
+        if (this.buffer[i] < barrier) underRun++;
+        else break;
+      }
+    }
+    const overMinRun = fairOver >= 0.5 ? 3 : fairOver >= 0.2 ? 2 : 1;
+    const overMaxRun = fairOver >= 0.8 ? 8 : fairOver >= 0.5 ? 6 : fairOver >= 0.2 ? 4 : 2;
+    const underMinRun = fairUnder >= 0.5 ? 3 : fairUnder >= 0.2 ? 2 : 1;
+    const underMaxRun = fairUnder >= 0.8 ? 8 : fairUnder >= 0.5 ? 6 : fairUnder >= 0.2 ? 4 : 2;
+    const overClusterOk = overRun >= overMinRun && overRun <= overMaxRun;
+    const underClusterOk = underRun >= underMinRun && underRun <= underMaxRun;
+
+    // 4. Exact Lookback-driven edge & micro-pulse momentum band
     const activeLookback = Math.max(3, this.bufferSize);
     const activePulse = Math.max(3, microN);
     const minEdgeRequired = clamp(0.24 / Math.sqrt(activeLookback), 0.008, 0.06);
@@ -2079,7 +2121,6 @@ export class DigitsEngine {
 
     const tieLimit = barrier === 0 || barrier === 9 ? Math.max(deadZoneLimit, 0.15) : deadZoneLimit;
     const tieBlocked = pTie >= tieLimit;
-    const notChoppy = runsZScore <= 1.96;
 
     const overRising = this.prevPOver < 0 || pOver > this.prevPOver + 1e-6;
     const underRising = this.prevPUnder < 0 || pUnder > this.prevPUnder + 1e-6;
@@ -2087,24 +2128,26 @@ export class DigitsEngine {
     const overSafe =
       sessionEdgePass &&
       !tieBlocked &&
-      notChoppy &&
+      zoneClusteringOk &&
+      overClusterOk &&
+      overPersistOk &&
       overRising &&
       barrier < 9 &&
       pOver >= requiredOverProb &&
       momentumOver >= minMomentum &&
-      momentumOver <= maxMomentum &&
-      overFreshOk;
+      momentumOver <= maxMomentum;
 
     const underSafe =
       sessionEdgePass &&
       !tieBlocked &&
-      notChoppy &&
+      zoneClusteringOk &&
+      underClusterOk &&
+      underPersistOk &&
       underRising &&
       barrier > 0 &&
       pUnder >= requiredUnderProb &&
       momentumUnder >= minMomentum &&
-      momentumUnder <= maxMomentum &&
-      underFreshOk;
+      momentumUnder <= maxMomentum;
 
     const deadZone = tieBlocked;
 
@@ -2113,8 +2156,8 @@ export class DigitsEngine {
     let velocity = pOver >= pUnder ? momentumOver : momentumUnder;
 
     if (overSafe && underSafe) {
-      const overEdgeScore = (pOver - fairOver) + 0.35 * momentumOver + 0.05 * overFreshRatio;
-      const underEdgeScore = (pUnder - fairUnder) + 0.35 * momentumUnder + 0.05 * underFreshRatio;
+      const overEdgeScore = (pOver - fairOver) + 0.35 * momentumOver;
+      const underEdgeScore = (pUnder - fairUnder) + 0.35 * momentumUnder;
       if (overEdgeScore >= underEdgeScore) {
         rec = "OVER";
         prob = pOver;
