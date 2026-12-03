@@ -1649,10 +1649,10 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const topPick = eligiblePool.length > 0 ? eligiblePool[0] : 0;
     if (freshPool.includes(topPick)) digitMetrics[topPick].status = "TOP_PICK";
 
-      // Unified Advanced Physics Market Regime Classification (Overridden by Viterbi path tracking calculations)
+          // Symmetric Regime Classification aligned with Wald-Wolfowitz Runs Z & Hurst H
     let regime: EngineResult["regime"] = "BALANCED_RANDOM";
-    if (decodedHiddenRegimeState === 1) regime = "PARITY_CLUSTERING";
-    else if (decodedHiddenRegimeState === 2) regime = "MEAN_REVERTING";
+    if (zRun <= -0.75) regime = "PARITY_CLUSTERING";
+    else if (hurstH < 0.45 || zRun >= 1.25) regime = "MEAN_REVERTING";
 
     const market = input.market ?? "matches";
     const barrier = clamp(Math.round(input.barrier ?? 4), 0, 9);
