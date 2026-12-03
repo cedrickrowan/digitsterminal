@@ -1659,6 +1659,7 @@ export class DigitsEngine {
     const sessionEdgePass = !edgeGateOn || settledCount === 0 || liveEdgePct >= edgeGateMin;
     const lorenzStableOk = !input.navRules?.lorenzStable || !lorenzFlip;
     const ouTargetPct = input.navRules?.barrier ? input.navThresholds?.barrierPct : undefined;
+    const parityTargetPct = input.navRules?.parity ? input.navThresholds?.parityPct : undefined;
     const overUnder = this.computeOverUnder(
       currOffset,
       barrier,
@@ -1667,8 +1668,8 @@ export class DigitsEngine {
       sessionEdgePass && lorenzStableOk,
       zRun,
       ouTargetPct,
+      parityTargetPct,
     );
-    const parityTargetPct = input.navRules?.parity ? input.navThresholds?.parityPct : undefined;
     const lastIsEven = currDigit % 2 === 0;
     let parityTripleRun = 0;
     for (let i = N - 1; i >= 0; i--) {
@@ -2002,7 +2003,7 @@ export class DigitsEngine {
    *    Barrier 0: Over 0 only (digits 1-9 win, 0 loses). P(Under) = 0.
    *    Barrier 9: Under 9 only (digits 0-8 win, 9 loses). P(Over) = 0.
    */
-    private computeOverUnder(
+   private computeOverUnder(
     currOffset: number,
     barrier: number,
     deadZoneLimit = NAV_TIE_DEAD_ZONE,
@@ -2010,6 +2011,7 @@ export class DigitsEngine {
     sessionEdgePass: boolean = true,
     _runsZScore: number = 0,
     ouTargetPct?: number,
+    parityTargetPct?: number,
   ): OverUnderBlock {
     const N = Math.min(this.count, this.bufferSize);
     let rawOver = 0.0;
@@ -2081,6 +2083,32 @@ export class DigitsEngine {
     const tieLimit = barrier === 0 || barrier === 9 ? Math.max(deadZoneLimit, 0.15) : deadZoneLimit;
     const tieBlocked = pTie >= tieLimit;
 
+        // 3. Optional Even/Odd majority-parity support (active when Parity confluence is checked ON)
+    let pEvenHorizon = 0.0;
+    let overEvenDigits = 0, overOddDigits = 0;
+    let underEvenDigits = 0, underOddDigits = 0;
+    for (let d = 0; d < 10; d++) {
+      const isEv = d % 2 === 0;
+      if (isEv) pEvenHorizon += this.TD[currOffset + d];
+      if (d > barrier) {
+        if (isEv) overEvenDigits++;
+        else overOddDigits++;
+      } else if (d < barrier) {
+        if (isEv) underEvenDigits++;
+        else underOddDigits++;
+      }
+    }
+    const pOddHorizon = 1.0 - pEvenHorizon;
+    const reqParity = Number.isFinite(parityTargetPct) ? clamp(parityTargetPct! / 100, 0.5, 0.98) : 0;
+    const overParityOk =
+      reqParity <= 0 ||
+      overOddDigits === overEvenDigits ||
+      (overOddDigits > overEvenDigits ? pOddHorizon >= reqParity : pEvenHorizon >= reqParity);
+    const underParityOk =
+      reqParity <= 0 ||
+      underOddDigits === underEvenDigits ||
+      (underEvenDigits > underOddDigits ? pEvenHorizon >= reqParity : pOddHorizon >= reqParity);
+
     const overRising = this.prevPOver < 0 || pOver > this.prevPOver + 1e-6;
     const underRising = this.prevPUnder < 0 || pUnder > this.prevPUnder + 1e-6;
 
@@ -2088,6 +2116,7 @@ export class DigitsEngine {
       sessionEdgePass &&
       !tieBlocked &&
       zoneClusteringOk &&
+      overParityOk &&
       overRising &&
       barrier < 9 &&
       pOver >= requiredOverProb &&
@@ -2098,6 +2127,7 @@ export class DigitsEngine {
       sessionEdgePass &&
       !tieBlocked &&
       zoneClusteringOk &&
+      underParityOk &&
       underRising &&
       barrier > 0 &&
       pUnder >= requiredUnderProb &&
