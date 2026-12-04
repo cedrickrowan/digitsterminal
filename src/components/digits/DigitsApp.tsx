@@ -893,7 +893,8 @@ export default function DigitsApp() {
       poissonWeights: poissonW,
     });
     
-    const pre = runPreArrivalAnalysis(buf, d, assetTypeOf(cfgRef.current.symbol), cfg.duration);
+    const preHorizon = Math.max(0, Number(cfg.navThresholds?.entryDelayTicks ?? 1)) + Math.max(1, cfg.duration);
+    const pre = runPreArrivalAnalysis(buf.slice(-cfg.lookback), d, assetTypeOf(cfgRef.current.symbol), preHorizon);
     const weighted = pre.physics.ready
       ? fusePreArrival(ctxWeighted, pre.forecasts)
       : ctxWeighted;
