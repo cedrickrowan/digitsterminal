@@ -349,7 +349,7 @@ function buildNavRuleHits(
       : (stk.digit === target ? `${stk.len}×${stk.digit} ≥ ${t.triggerStreak}` : `streak=0 (last=${currDigit})`),
   });
 
-  // 4. Frequency threshold (Matches: freq < thr; Differs: freq > thr — cooling over-represented digit)
+  // 4. Frequency threshold (Matches: freq < thr; Differs: freq > thr — over-represented digit)
   const targetFreqPct = bufferSize > 0 ? (targetFreq / bufferSize) * 100 : 10;
   const probThr = t.triggerProbBelow ?? 8;
   hits.push({
@@ -358,7 +358,7 @@ function buildNavRuleHits(
     enabled: on("prob"),
     pass: isDiffers ? targetFreqPct > probThr : targetFreqPct < probThr,
     metric: targetFreqPct,
-    slopeDir: "down",
+    slopeDir: isDiffers ? "none" : "down",
     detail: isDiffers
       ? `freq ${targetFreqPct.toFixed(1)}% > ${probThr}% (differs)`
       : `freq ${targetFreqPct.toFixed(1)}% < ${probThr}%`,
@@ -406,7 +406,7 @@ function buildNavRuleHits(
     label: NAV_RULE_LABELS.sequence,
     enabled: on("sequence"),
     pass: isDiffers
-      ? (strideSamples === 0 || bestPSeq <= seqThr)
+      ? (strideSamples > 0 && bestPSeq <= seqThr)
       : (strideSamples > 0 && bestPSeq > seqThr),
     metric: bestPSeq,
     slopeDir: isDiffers ? "down" : "up",
@@ -449,10 +449,10 @@ function buildNavRuleHits(
   });
 
   // ==================== 11 NAVIGATOR RULES ====================
-  // 8. Multi-hit >= 2 across contract horizon (Matches: >= thr; Differs: <= thr)
+  // 8. Multi-hit >= 2 across contract settlement opportunities (Matches: >= thr; Differs: <= thr)
 const mHit = tm ? tm.multiHitProb * 100 : 0;
 const mHitThr = t.multiHitPct ?? 7;
-const mHitSpan = Math.max(duration, Math.min(20, Math.max(1, Math.floor(Number(t.maxContracts ?? 5)))));
+const mHitSpan = (entryDelay > 0 || jumpTicks > 0) ? maxRuns : Math.max(duration, maxRuns);
 hits.push({
   rule: "multiHit",
   label: `Multi-hit ≥ 2 (${mHitSpan})`,
@@ -1837,15 +1837,15 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       lorenzFlip,
     );
 
-        // Push master confluence feedback into your panel UI list (inverted for Differs)
-    const macroOppPass = !parityMatch && !zoneMatch;
+           // Push master confluence feedback into your panel UI list (inverted for Differs)
+    const macroOppPass = (!parityMatch || parityIsFlat) && (!zoneMatch || zoneIsFlat);
     navRuleHits.push({
       rule: "macroConfluence",
       label: NAV_RULE_LABELS.macroConfluence,
       enabled: !!input.navRules?.macroConfluence,
       pass: market === "differs" ? macroOppPass : macroConfluencePass,
       detail: market === "differs"
-        ? `Against Parity:${!parityMatch ? "✓" : "✗"} Zone:${!zoneMatch ? "✓" : "✗"} (Differs ${targetDigit})`
+        ? `Against Parity:${!parityMatch || parityIsFlat ? "✓" : "✗"} Zone:${!zoneMatch || zoneIsFlat ? "✓" : "✗"} (Differs ${targetDigit})`
         : `Parity:${parityMatch ? "✓" : "✗"} Zone:${zoneMatch ? "✓" : "✗"} (Target ${targetDigit})`,
     });
 
