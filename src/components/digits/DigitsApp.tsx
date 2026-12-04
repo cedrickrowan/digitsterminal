@@ -1161,7 +1161,7 @@ export default function DigitsApp() {
           lastPrice={lastPrice}
           pip={pip}
         />
-        <NavigatorPanel
+       <NavigatorPanel
           result={navResult}
           alertElapsedMs={navElapsed}
           waiting={navWaiting}
@@ -1169,6 +1169,7 @@ export default function DigitsApp() {
           size={navStatus.size}
           market={cfg.market}
           barrier={cfg.barrier}
+          deadZonePct={cfg.navThresholds.deadZoneThresholdPct ?? 10}
         />
         <details className="md:col-span-2 rounded-md border border-border bg-card px-3 py-2">
           <summary className="cursor-pointer list-none font-mono text-[11px] font-semibold uppercase tracking-wider text-cyan">
