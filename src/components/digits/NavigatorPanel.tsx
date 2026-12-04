@@ -11,8 +11,9 @@ interface Props {
   /** seeding progress (filled / size ticks) */
   filled: number;
   size: number;
-  market: Market;
+   market: Market;
   barrier: number;
+  deadZonePct?: number;
 }
 
 function pct(x: number): string {
@@ -80,7 +81,7 @@ function Row({ label, value, tone }: { label: string; value: string; tone?: "goo
 
 /** Over/Under horizon block: recommendation, probabilities, barrier risk
  *  (dead zone) and momentum velocity. */
-function OverUnderView({ b, duration }: { b: OverUnderBlock; duration: number }) {
+function OverUnderView({ b, duration, deadZonePct = 10 }: { b: OverUnderBlock; duration: number; deadZonePct?: number }) {
   const tone = b.deadZone ? "border-danger text-danger" : b.rec === "HOLD" ? "border-border text-muted-foreground" : "border-success text-success";
   return (
     <div className={`mb-2 rounded border px-2 py-1.5 ${tone}`}>
@@ -93,8 +94,8 @@ function OverUnderView({ b, duration }: { b: OverUnderBlock; duration: number })
         {b.deadZone && (
         <div className="font-mono text-[9px]">
           {b.barrier === 0 || b.barrier === 9
-            ? `losing digit P(${b.barrier}) ${pct(b.pTie)} ≥ 15% · signal blocked`
-            : `barrier tie P(=${b.barrier}) ${pct(b.pTie)} ≥ 10% · signal blocked`}
+            ? `losing digit P(${b.barrier}) ${pct(b.pTie)} ≥ ${Math.max(deadZonePct, 15)}% · signal blocked`
+            : `barrier tie P(=${b.barrier}) ${pct(b.pTie)} ≥ ${deadZonePct}% · signal blocked`}
         </div>
       )}
       <div className="mt-1 grid grid-cols-2 gap-x-3 font-mono text-[10px] tabular-nums">
@@ -180,7 +181,7 @@ function DirectionView({ b, duration }: { b: DirectionBlock; duration: number })
   );
 }
 
-function NavigatorPanelImpl({ result, alertElapsedMs, waiting, filled, size, market, barrier }: Props) {
+function NavigatorPanelImpl({ result, alertElapsedMs, waiting, filled, size, market, barrier, deadZonePct }: Props) {
   const ready = result?.alertDecision === "READY / MANUAL ALERT";
   const inWindow = ready && alertElapsedMs >= 0 && alertElapsedMs < (result?.executionCutoffMs ?? 600);
   const remaining = Math.ceil(Math.max(0, (result?.executionCutoffMs ?? 600) - alertElapsedMs));
@@ -285,7 +286,7 @@ function NavigatorPanelImpl({ result, alertElapsedMs, waiting, filled, size, mar
             </>
           )}
 
-          {market === "overunder" && result.overUnder && <OverUnderView b={result.overUnder} duration={result.selectedDuration} />}
+          {market === "overunder" && result.overUnder && <OverUnderView b={result.overUnder} duration={result.selectedDuration} deadZonePct={deadZonePct} />}
           {market === "evenodd" && result.evenOdd && (
             <ParityView b={result.evenOdd} runsZ={result.runsZScore} duration={result.selectedDuration} />
           )}
@@ -304,7 +305,11 @@ function NavigatorPanelImpl({ result, alertElapsedMs, waiting, filled, size, mar
           <div className="grid grid-cols-2 gap-x-4 gap-y-0.5">
             <Diag label="Runs Z (parity)" value={result.runsZScore.toFixed(2)} title="Wald–Wolfowitz runs test on even/odd" />
             <Diag label="Regime" value={result.regime.replace("_", " ").toLowerCase()} />
-            <Diag label={`KL (${result.bufferFilled ? Math.min(20, result.bufferSize) : 20}-tick)`} value={result.klDivergence.toFixed(3)} title="KL divergence vs uniform, micro window" />
+            <Diag
+              label={`KL (${Math.min(result.bufferSize, Math.round(Math.min(25, Math.max(8, result.bufferSize * 0.12))))}-tick)`}
+              value={result.klDivergence.toFixed(3)}
+              title="KL divergence vs uniform, micro window"
+            />
             <Diag label="KL EMA θ" value={result.adaptiveKlThreshold.toFixed(3)} title="Adaptive KL threshold (EMA decay)" />
             <Diag label="KS drift" value={result.ksDrift.toFixed(3)} title="Kolmogorov–Smirnov drift vs discrete uniform" />
             <Diag label="LZW ratio" value={result.lzwRatio.toFixed(3)} title="Lempel-Ziv-Welch compression ratio (lower = repeating blocks)" />
