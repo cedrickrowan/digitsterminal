@@ -45,7 +45,7 @@ const NAV_RULE_META: {
   { key: "antiRepeat", label: "Anti-repeat filter" },
   { key: "frequencyEnvelope", label: "Freq envelope [min, max]%", thr: "frequencyMinPct", thrMax: "frequencyMaxPct", suffix: "%" },
   { key: "markovD", label: "D-Step Markov", thr: "markovDPct", suffix: "%" },
-  { key: "hurstFilter", label: "Hurst Non-Random (H)" },
+  { key: "hurstFilter", label: "Hurst Non-Random (H)", thr: "hurstMinEdge", step: 0.01 },
   { key: "macroConfluence", label: "Macro Confluence Gate" },
   { key: "lorenzStable", label: "Lorenz Wing Stable" },
 ];
@@ -101,20 +101,25 @@ function ControlsImpl({ cfg, onChange, connected, onConnect, onDisconnect, armed
             ))}
           </select>
         </label>
-     <label className="flex flex-col gap-1">
-          <span className="text-muted-foreground">Lookback (×3, 3-5000)</span>
+         <label className="flex flex-col gap-1">
+          <span className="text-muted-foreground">Lookback (2-5000)</span>
           <div className="flex gap-1">
             <input
-  type="number" min={3} max={5000} step={1}
-  className="w-16 rounded border border-input bg-background px-2 py-1.5 font-mono"
-  value={cfg.lookback}
-  onChange={(e) => {
-    const val = Number(e.target.value);
-    if (Number.isFinite(val) && val > 0) {
-      onChange({ lookback: Math.min(5000, Math.max(3, val)) });
-    }
-  }}
-/>
+              type="number" min={2} max={5000} step={1}
+              className="w-16 rounded border border-input bg-background px-2 py-1.5 font-mono"
+              value={cfg.lookback || ""}
+              onChange={(e) => {
+                const raw = e.target.value;
+                if (raw === "") { onChange({ lookback: 0 }); return; }
+                const val = Math.floor(Number(raw));
+                if (Number.isFinite(val)) {
+                  onChange({ lookback: Math.min(5000, Math.max(1, val)) });
+                }
+              }}
+              onBlur={() => {
+                if (!cfg.lookback || cfg.lookback < 2) onChange({ lookback: 2 });
+              }}
+            />
             <select
               className="min-w-0 flex-1 rounded border border-input bg-background px-1 py-1.5 font-mono"
               value={LOOKBACK_PRESETS.includes(cfg.lookback) ? cfg.lookback : ""}
@@ -211,7 +216,12 @@ function ControlsImpl({ cfg, onChange, connected, onConnect, onDisconnect, armed
       </div>
 
       <div className="border-t border-border pt-2">
-        <div className="mb-1 text-[10px] uppercase tracking-widest text-cyan">Trigger rules · Matches (strict AND · 19 rules)</div>
+        <div className="mb-1 text-[10px] uppercase tracking-widest text-cyan">
+          {cfg.market === "differs"
+            ? "Trigger rules · Differs (inverted AND · 19 rules)"
+            : "Trigger rules · Matches (strict AND · 19 rules)"}
+        </div>
+
         <div className="grid grid-cols-1 gap-1">
           {NAV_RULE_META.map((r) => (
             <label key={r.key} className="flex items-center gap-2">
