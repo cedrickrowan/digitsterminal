@@ -2,10 +2,10 @@ import { DEFAULT_CONFIG, SYMBOLS, type AppConfig } from "./types";
 
 const KEY = "deriv-digits-config-v2";
 
-/** Clamp lookback freely in [3, 900] without snapping to multiples of 3. */
+/** Clamp lookback freely in [2, 5000] to match Controls & DigitsEngine. */
 export function snapLookback(v: number): number {
   if (!Number.isFinite(v)) return DEFAULT_CONFIG.lookback;
-  return Math.min(900, Math.max(3, Math.round(v)));
+  return Math.min(5000, Math.max(2, Math.round(v)));
 }
 
 export function loadConfig(): AppConfig {
