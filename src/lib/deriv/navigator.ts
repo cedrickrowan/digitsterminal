@@ -1750,7 +1750,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const evenTripleOk = lastIsEven && parityTripleRun >= 3 && parityTripleRun <= 6;
     const oddTripleOk = !lastIsEven && parityTripleRun >= 3 && parityTripleRun <= 6;
     const evenOdd = this.computeParity(currOffset, freshPool, sessionEdgePass && lorenzStableOk, zRun, parityTargetPct, evenTripleOk, oddTripleOk);
-    const riseFall = this.computeDirection(sessionEdgePass && lorenzStableOk, !!input.navRules?.lorenzStable, settleStep, D, isNewLiveTick);
+    const riseFall = this.computeDirection(sessionEdgePass && lorenzStableOk, !!input.navRules?.lorenzStable, settleStep, D, isNewLiveTick, is1sSymbol);
     const fmtPrice = input.price > 0 ? input.price.toFixed(input.pip) : "";
     const is1sSymbol = input.symbol.startsWith("1HZ");
     const pingThresholdMs = is1sSymbol ? 350 : 500;
@@ -2092,12 +2092,12 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     let rawOver = 0.0;
     let rawUnder = 0.0;
 
-    for (let d = 0; d < 10; d++) {
-      const p = this.TD[currOffset + d];
+   for (let d = 0; d < 10; d++) {
+      const p = this.TSettle[currOffset + d];
       if (d > barrier) rawOver += p;
       else if (d < barrier) rawUnder += p;
     }
-    const pTie = this.TD[currOffset + barrier];
+    const pTie = this.TSettle[currOffset + barrier];
     const pOver = rawOver;
     const pUnder = rawUnder;
 
@@ -2164,7 +2164,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     let underEvenDigits = 0, underOddDigits = 0;
     for (let d = 0; d < 10; d++) {
       const isEv = d % 2 === 0;
-      if (isEv) pEvenHorizon += this.TD[currOffset + d];
+      if (isEv) pEvenHorizon += this.TSettle[currOffset + d];
       if (d > barrier) {
         if (isEv) overEvenDigits++;
         else overOddDigits++;
@@ -2281,13 +2281,13 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     let freshOddCount = 0;
     for (let d = 0; d < 10; d++) {
       if (d % 2 === 0) {
-        rawEven += this.TD[currOffset + d];
+        rawEven += this.TSettle[currOffset + d];
         if (freshPool.includes(d)) freshEvenCount++;
       } else {
+
         if (freshPool.includes(d)) freshOddCount++;
       }
     }
-
     let baseEven = 0;
     for (let d = 0; d < 10; d += 2) baseEven += this.freq100[d];
     const baselineEven = N > 0 ? baseEven / N : 0.5;
@@ -2396,6 +2396,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     settleStep: number = 2,
     duration: number = 1,
     advanceLorenz: boolean = true,
+    is1sSymbol: boolean = true,
   ): DirectionBlock {
     const avail = Math.min(this.deltaCount, this.bufferSize, 5000);
     const flat: DirectionBlock = {
@@ -2471,6 +2472,61 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const netMicroStretchAtr = avgStepSize > 0 ? Math.abs(microGain - microLoss) / (avgStepSize * Math.sqrt(microN)) : 0;
     const notOverstretched = netMicroStretchAtr <= 2.2;
 
+    // 2b. 3-Tick Price Acceleration (a_t = v_fast - v_prev) + Sub-Minute (D-tick) & 1-Minute OHLC Candle Wick Guards
+    const pAvail = Math.min(this.priceCount, this.bufferSize, 5000);
+    let accelRiseOk = true;
+    let accelFallOk = true;
+    let candleRiseOk = true;
+    let candleFallOk = true;
+    if (pAvail >= 7 && avgStepSize > 0) {
+      const pNow = this.prices[(this.priceCount - 1) % 5000];
+      const p3 = this.prices[(this.priceCount - 4) % 5000];
+      const p6 = this.prices[(this.priceCount - 7) % 5000];
+      const vFast = (pNow - p3) / (3 * avgStepSize);
+      const vPrev = (p3 - p6) / (3 * avgStepSize);
+      const accel = vFast - vPrev;
+      accelRiseOk = accel >= -0.05;
+      accelFallOk = accel <= 0.05;
+
+      // Micro D-tick sub-minute OHLC candle (e.g., 3..10 ticks)
+      const subTicks = Math.min(pAvail, Math.max(3, duration));
+      let subOpen = this.prices[(this.priceCount - subTicks) % 5000];
+      let subHigh = subOpen;
+      let subLow = subOpen;
+      for (let i = 1; i < subTicks; i++) {
+        const px = this.prices[(this.priceCount - subTicks + i) % 5000];
+        if (px > subHigh) subHigh = px;
+        if (px < subLow) subLow = px;
+      }
+      const subRange = subHigh - subLow;
+      if (subRange > 0) {
+        const upperWickRatio = (subHigh - Math.max(subOpen, pNow)) / subRange;
+        const lowerWickRatio = (Math.min(subOpen, pNow) - subLow) / subRange;
+        if (upperWickRatio > 0.35) candleRiseOk = false;
+        if (lowerWickRatio > 0.35) candleFallOk = false;
+      }
+
+      // Macro 1-minute OHLC bar context (60 ticks on 1s index, 30 ticks on 2s index)
+      const oneMinTicks = Math.min(pAvail, is1sSymbol ? 60 : 30);
+      if (oneMinTicks >= 10) {
+        let mOpen = this.prices[(this.priceCount - oneMinTicks) % 5000];
+        let mHigh = mOpen;
+        let mLow = mOpen;
+        for (let i = 1; i < oneMinTicks; i++) {
+          const px = this.prices[(this.priceCount - oneMinTicks + i) % 5000];
+          if (px > mHigh) mHigh = px;
+          if (px < mLow) mLow = px;
+        }
+        const mRange = mHigh - mLow;
+        if (mRange > 0) {
+          const mUpperWick = (mHigh - Math.max(mOpen, pNow)) / mRange;
+          const mLowerWick = (Math.min(mOpen, pNow) - mLow) / mRange;
+          if (mUpperWick > 0.40) candleRiseOk = false;
+          if (mLowerWick > 0.40) candleFallOk = false;
+        }
+      }
+    }
+
     // 3. Dedicated Price-Increment (ΔS) Lorenz Attractor
     const latestDelta = this.deltas[(this.deltaCount - 1) % 5000];
     const prevPriceWingLeft = this.priceLorenzX < 0;
@@ -2516,7 +2572,8 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       } else break;
     }
     const latestStepStrong = Math.abs(latestDelta) >= avgStepSize * 0.75;
-    const sweetSpotPriceRun = runLength >= 2 && runLength <= 5 && latestStepStrong;
+    const sweetSpotPriceRun = runLength >= 2 && runLength <= 5 && latestStepStrong && accelRiseOk && candleRiseOk;
+    const sweetSpotFallRun = runLength >= 2 && runLength <= 5 && latestStepStrong && accelFallOk && candleFallOk;
 
     // 5. Horizon-projected probability across Entry Delay + Duration (settleStep)
     const decay = Math.pow(0.94, Math.max(0, settleStep - 1));
@@ -2549,13 +2606,13 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       momentumRise >= minMomentum &&
       momentumRise <= maxMomentum;
 
-    const fallSafe =
+      const fallSafe =
       gatesPass &&
       lorenzFallOk &&
       priceClusteringOk &&
       notOverstretched &&
       runDir === "DOWN" &&
-      sweetSpotPriceRun &&
+      sweetSpotFallRun &&
       fallRising &&
       pFall >= 0.5 + minEdgeRequired &&
       momentumFall >= minMomentum &&
