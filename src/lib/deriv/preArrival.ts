@@ -155,7 +155,7 @@ export function runPreArrivalAnalysis(
   let varianceSum = 0;
   for (let i = 0; i < hurstSize; i++) varianceSum += Math.pow(ticksBuffer[i] - avgHurst, 2);
   const stDev = Math.sqrt(varianceSum / hurstSize) || 0.0001;
-  const hurstExponent = Math.min(0.95, Math.max(0.05, Math.log((range || 0.0001) / stDev) / Math.log(Math.max(4, hurstSize))));
+  const hurstExponent = Math.min(0.95, Math.max(0.05, Math.log((range || 0.0001) / stDev) / Math.log(Math.max(4, hurstSize * 0.5))));
   const isStreamHighlyPersistent = hurstExponent > 0.55;
 
   // ---- FORMULA 4: PURE STOCHASTIC INTERVAL BALANCE (Replaces Fourier wave) ----
