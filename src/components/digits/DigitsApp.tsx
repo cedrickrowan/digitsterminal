@@ -109,11 +109,11 @@ export default function DigitsApp() {
   const gapsRef = useRef<FloatRing | null>(null);
   if (!gapsRef.current) gapsRef.current = new FloatRing(16);
   const priceSeriesRef = useRef<FloatRing | null>(null);
-  if (!priceSeriesRef.current) priceSeriesRef.current = new FloatRing(20);
+  if (!priceSeriesRef.current) priceSeriesRef.current = new FloatRing(MAX_BUFFER);
   const navigatorPriceRef = useRef<FloatRing | null>(null);
   if (!navigatorPriceRef.current) navigatorPriceRef.current = new FloatRing(MAX_BUFFER);
   const priceDeltasRef = useRef<FloatRing | null>(null);
-  if (!priceDeltasRef.current) priceDeltasRef.current = new FloatRing(64);
+  if (!priceDeltasRef.current) priceDeltasRef.current = new FloatRing(MAX_BUFFER);
 
   const lastArrivalRef = useRef<number>(0);
   const lastEpochRef = useRef<number>(0);
