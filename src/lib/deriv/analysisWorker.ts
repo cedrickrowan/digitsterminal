@@ -273,22 +273,23 @@ self.onmessage = (e: MessageEvent<InMsg>) => {
       post({ type: "scanResult", id: msg.id, symbol: msg.symbol, rttMs: msg.rttMs, result });
       break;
     }
-    case "tick": {
+   case "tick": {
        lastTickMeta = { digit: msg.digit, ts: msg.ts, tickId: msg.tickId, quote: msg.quote, pip: msg.pip, rttMs: msg.rttMs };
        lastCfg = msg.cfg;
-      if (!engine) engine = new DigitEngine(50);
+      const activeLookback = Math.max(20, Math.round(msg.cfg.lookback || 100));
+      if (!engine) engine = new DigitEngine(activeLookback);
       engine.push(msg.digit, msg.ts);
       const report = engine.analyze(msg.cfg);
       post({ type: "report", report });
 
-       // Track live prices & deltas inside worker for unified context & discrete PRNG tracking
+       // Track live prices & deltas inside worker scaled to active Lookback
       if (Number.isFinite(msg.quote) && msg.quote > 0) {
         if (workerPrices.length > 0) {
           workerDeltas.push(Math.abs(msg.quote - workerPrices[workerPrices.length - 1]));
-          if (workerDeltas.length > 64) workerDeltas.shift();
+          while (workerDeltas.length > activeLookback) workerDeltas.shift();
         }
         workerPrices.push(msg.quote);
-        if (workerPrices.length > 64) workerPrices.shift();
+        while (workerPrices.length > activeLookback) workerPrices.shift();
       }
 
       // Build unified 10-digit prior from Engine + MarketContext + Pre-Arrival Physics (at exact msg.cfg.duration)
