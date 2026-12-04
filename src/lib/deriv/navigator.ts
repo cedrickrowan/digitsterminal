@@ -1793,7 +1793,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const targetFresh = freshPool.includes(targetDigit);
     const navRulesEnabled = !!input.navRules && Object.values(input.navRules).some(Boolean);
     
-    const pMarkovDTarget = this.TD[currOffset + targetDigit];
+    const pMarkovDTarget = this.TSettle[currOffset + targetDigit];
     // Entry-delay tick probability (if entryDelay > 0, check step = entryDelay; otherwise step 1)
     let pMarkovDelayTarget = this.T1[currOffset + targetDigit];
     if (entryDelay > 1) {
