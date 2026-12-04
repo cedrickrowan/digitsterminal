@@ -661,7 +661,7 @@ export default function DigitsApp() {
           });
           // hard resubscribe so the server sends fresh state instead of us
           // replaying whatever the socket buffered.
-          clientRef.current?.subscribeTicks(cfgRef.current.symbol, 900);
+          clientRef.current?.subscribeTicks(cfgRef.current.symbol, Math.min(MAX_BUFFER, Math.max(900, cfgRef.current.lookback)));
           return;
         }
         // Cadence-aware: 1s indices ≈1000ms, plain indices ≈2000ms.
@@ -848,11 +848,11 @@ export default function DigitsApp() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tickKey, cfg.lookback, cfg.predictDigit, cfg.duration, cfg.navThresholds?.entryDelayTicks]);
 
-    // Background market-context layer — guarded safely against initial empty startup states
-  const context = useMemo(() => {
-    const p = priceSeriesRef.current ? priceSeriesRef.current.toArray() : [];
-    const d = priceDeltasRef.current ? priceDeltasRef.current.toArray() : [];
-    
+        // Background market-context layer — guarded safely against initial empty startup states
+    const context = useMemo(() => {
+    const p = priceSeriesRef.current ? priceSeriesRef.current.toArray().slice(-cfg.lookback) : [];
+    const d = priceDeltasRef.current ? priceDeltasRef.current.toArray().slice(-cfg.lookback) : [];
+
     // Safety guard: if the app has just booted up and contains no metrics, return a balanced baseline state
     if (buf.length === 0 || p.length === 0 || d.length === 0) {
       return {
@@ -1146,10 +1146,10 @@ export default function DigitsApp() {
                       : Math.min(1, Number(context.weighted?.[cfg.predictDigit] ?? 0.10))))
           }
           confidenceAdjust={engineReport?.confidenceAdjust ?? null}
-          highlight={
+         highlight={
             cfg.market === "differs"
               ? (navResult?.digits?.[cfg.predictDigit]?.landingProb !== undefined
-                  ? 1 - navResult.digits[cfg.predictDigit].landingProb >= 0.92
+                  ? navResult.digits[cfg.predictDigit].landingProb <= (cfg.navThresholds?.differsProbabilityCeilingPct ?? 12) / 100
                   : false)
               : Boolean(
                   navResult &&
