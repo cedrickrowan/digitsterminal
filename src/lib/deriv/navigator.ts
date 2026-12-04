@@ -548,14 +548,14 @@ hits.push({
   let barrierDetail = "no O/U block";
   let barrierProb = 0;
   const barrierThr = t.barrierPct / 100;
-  if (ou) {
+    if (ou) {
     if (isDiffers) {
       if (target === ou.barrier) {
         barrierPass = !ou.deadZone;
         barrierProb = 1 - ou.pTie;
         barrierDetail = `digit = barrier ${ou.barrier} · differs ok`;
       } else if (ou.deadZone) {
-        barrierDetail = `dead zone P(tie) ${pctOf(ou.pTie)} ≥ 10%`;
+        barrierDetail = `dead zone P(tie) ${pctOf(ou.pTie)} ≥ ${t.deadZoneThresholdPct ?? 10}%`;
       } else if (target > ou.barrier) {
         barrierPass = ou.pUnder >= barrierThr;
         barrierProb = ou.pUnder;
@@ -577,7 +577,7 @@ hits.push({
       } else if (target === ou.barrier) {
         barrierDetail = `digit = barrier ${ou.barrier} · tie zone`;
       } else if (ou.deadZone) {
-        barrierDetail = `dead zone P(tie) ${pctOf(ou.pTie)} ≥ 10%`;
+        barrierDetail = `dead zone P(tie) ${pctOf(ou.pTie)} ≥ ${t.deadZoneThresholdPct ?? 10}%`;
       } else if (target > ou.barrier) {
         barrierPass = ou.pOver >= barrierThr;
         barrierProb = ou.pOver;
@@ -1681,8 +1681,8 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const rawMaxContracts = input.navThresholds?.maxContracts;
     const totalContracts = Number.isFinite(rawMaxContracts) ? Math.min(20, Math.max(1, Math.floor(rawMaxContracts!))) : 5;
 
-        for (let d = 0; d < 10; d++) {
-      const landingProb = this.TD[currOffset + d];
+      for (let d = 0; d < 10; d++) {
+      const landingProb = this.TSettle[currOffset + d];
 
       // Exact Multi-Appearance & Consecutive Run via Dynamic Programming (aligned with Entry Delay, Duration, Bot Jump & Max Contracts)
       const multiHitProb = this.computeHitCountProb(currDigit, d, D, 2, this.dpHitA, this.dpHitB, botJump, entryDelay, totalContracts);
@@ -1891,10 +1891,10 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       marketRecProb = pDiffers;
       marketEdge = pDiffers - 0.90;
       marketScore = Math.max(0, marketEdge);
-               } else {
+        } else {
       marketAction = `DIGIT ${targetDigit}`;
 
-      const trueLandingProb = this.TD[currOffset + targetDigit];
+      const trueLandingProb = this.TSettle[currOffset + targetDigit];
       marketRecProb = trueLandingProb;
       marketEdge = trueLandingProb - 0.10; // Edge over the 10% uniform random floor
       marketScore = Math.max(0, marketEdge);
