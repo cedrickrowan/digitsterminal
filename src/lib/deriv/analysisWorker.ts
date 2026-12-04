@@ -120,7 +120,8 @@ self.onmessage = (e: MessageEvent<InMsg>) => {
           hmm: hmm.state,
           poissonWeights: poissonW,
         });
-        const pre = runPreArrivalAnalysis(snap, workerDeltas, assetTypeOf(msg.cfg.symbol), msg.cfg.duration);
+        const preHorizon = Math.max(0, Number(msg.cfg.navThresholds?.entryDelayTicks ?? 1)) + Math.max(1, msg.cfg.duration);
+        const pre = runPreArrivalAnalysis(snap, workerDeltas, assetTypeOf(msg.cfg.symbol), preHorizon);
         unifiedPrior = pre.physics.ready ? fusePreArrival(ctxWeighted, pre.forecasts) : ctxWeighted;
       }
       lastUnifiedPrior = unifiedPrior?.slice();
@@ -242,7 +243,8 @@ self.onmessage = (e: MessageEvent<InMsg>) => {
         }
         let unifiedPrior: number[] | undefined;
         if (digits.length >= 20) {
-          const pre = runPreArrivalAnalysis(digits, deltas, assetTypeOf(msg.symbol), msg.duration);
+          const preHorizon = Math.max(0, Number(msg.cfg.navThresholds?.entryDelayTicks ?? 1)) + Math.max(1, msg.cfg.duration);
+          const pre = runPreArrivalAnalysis(snap, workerDeltas, assetTypeOf(msg.cfg.symbol), preHorizon);
           if (pre.physics.ready) {
             const rawPrior = pre.forecasts.map((f) => f.preArrivalProbability / 100);
             const sum = rawPrior.reduce((a, b) => a + b, 0);
