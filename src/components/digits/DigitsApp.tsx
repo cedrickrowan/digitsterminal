@@ -421,7 +421,9 @@ export default function DigitsApp() {
                 predicted: nav!.navTargetDigit,
                 market: currentCfg.market,
                 side: nav!.marketAction || side,
-                expected: nav!.marketRecProb,
+                expected: currentCfg.market === "matches"
+                  ? (nav!.marketMultiContractProb ?? nav!.marketRecProb)
+                  : nav!.marketRecProb,
                 mode: currentCfg.mode,
                 pip: clientRef.current?.getPipSize() ?? decimalsForSymbol(currentCfg.symbol),
                 entryPrice,
@@ -469,7 +471,7 @@ export default function DigitsApp() {
   // the navigator buffer both resize, and the navigator is re-seeded from the
   // main-thread ring so it doesn't wait for 100 fresh live ticks.
   useEffect(() => {
-    const targetLookback = Math.min(MAX_BUFFER, Math.max(10, Math.round(cfg.lookback || 100)));
+    const targetLookback = Math.min(MAX_BUFFER, Math.max(2, Math.round(cfg.lookback || 100)));
     workerRef.current?.postMessage({ type: "lookback", lookback: targetLookback });
     workerRef.current?.postMessage({ type: "navLookback", size: targetLookback });
     const seed = bufRef.current!.lastN(targetLookback);
@@ -780,8 +782,9 @@ export default function DigitsApp() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const buf = useMemo(() => bufRef.current!.toArray(), [tickKey]);
 
-  const derived = useMemo(() => {
-    const win = buf.slice(-cfg.lookback);
+    const derived = useMemo(() => {
+    const activeLb = Math.min(MAX_BUFFER, Math.max(2, Math.round(cfg.lookback || 100)));
+    const win = buf.slice(-activeLb);
     const win20 = buf.slice(-20);
     const win50 = buf.slice(-50);
     const win100 = buf.slice(-100);
@@ -850,8 +853,9 @@ export default function DigitsApp() {
 
         // Background market-context layer — guarded safely against initial empty startup states
     const context = useMemo(() => {
-    const p = priceSeriesRef.current ? priceSeriesRef.current.toArray().slice(-cfg.lookback) : [];
-    const d = priceDeltasRef.current ? priceDeltasRef.current.toArray().slice(-cfg.lookback) : [];
+    const activeLb = Math.min(MAX_BUFFER, Math.max(2, Math.round(cfg.lookback || 100)));
+    const p = priceSeriesRef.current ? priceSeriesRef.current.toArray().slice(-activeLb) : [];
+    const d = priceDeltasRef.current ? priceDeltasRef.current.toArray().slice(-activeLb) : [];
 
     // Safety guard: if the app has just booted up and contains no metrics, return a balanced baseline state
     if (buf.length === 0 || p.length === 0 || d.length === 0) {
@@ -894,7 +898,10 @@ export default function DigitsApp() {
     });
     
     const preHorizon = Math.max(0, Number(cfg.navThresholds?.entryDelayTicks ?? 1)) + Math.max(1, cfg.duration);
-    const pre = runPreArrivalAnalysis(buf.slice(-cfg.lookback), d, assetTypeOf(cfgRef.current.symbol), preHorizon);
+    const context = useMemo(() => {
+    const activeLb = Math.min(MAX_BUFFER, Math.max(2, Math.round(cfg.lookback || 100)));
+    const p = priceSeriesRef.current ? priceSeriesRef.current.toArray().slice(-activeLb) : [];
+    const d = priceDeltasRef.current ? priceDeltasRef.current.toArray().slice(-activeLb) : [];
     const weighted = pre.physics.ready
       ? fusePreArrival(ctxWeighted, pre.forecasts)
       : ctxWeighted;
@@ -979,7 +986,7 @@ export default function DigitsApp() {
     setScanRows(
       symbols.map((sym) => ({ symbol: sym, pending: true, ok: false, score: 0, edge: 0, recProb: 0, action: "", rttMs: 0, latencyOk: false })),
     );
-    const fetches = await fetchScanHistories(symbols, Math.max(30, cfgNow.lookback));
+    const fetches = await fetchScanHistories(symbols, Math.min(MAX_BUFFER, Math.max(2, Math.round(cfgNow.lookback || 100))));
     scanPendingRef.current = 0;
     fetches.forEach((f, idx) => {
       if (!f.ok) {
@@ -1171,6 +1178,7 @@ export default function DigitsApp() {
           market={cfg.market}
           barrier={cfg.barrier}
           deadZonePct={cfg.navThresholds.deadZoneThresholdPct ?? 10}
+          hurstMinEdge={cfg.navThresholds.hurstMinEdge ?? 0.05}
         />
         <details className="md:col-span-2 rounded-md border border-border bg-card px-3 py-2">
           <summary className="cursor-pointer list-none font-mono text-[11px] font-semibold uppercase tracking-wider text-cyan">
