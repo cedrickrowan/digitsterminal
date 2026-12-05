@@ -145,19 +145,27 @@ function ControlsImpl({ cfg, onChange, connected, onConnect, onDisconnect, armed
           <span className="text-muted-foreground">
             {cfg.market === "overunder" ? "Barrier (0-9)" : "Predict digit"}
           </span>
-          {cfg.market === "overunder" ? (
+         {cfg.market === "overunder" ? (
             <input
               type="number" min={0} max={9}
               className="rounded border border-input bg-background px-2 py-1.5 font-mono"
               value={cfg.barrier}
-              onChange={(e) => onChange({ barrier: Math.max(0, Math.min(9, Number(e.target.value))) })}
+              onChange={(e) => {
+                const raw = e.target.value;
+                if (raw === "") return;
+                onChange({ barrier: Math.max(0, Math.min(9, Math.round(Number(raw)))) });
+              }}
             />
           ) : (
             <input
               type="number" min={0} max={9}
               className="rounded border border-input bg-background px-2 py-1.5 font-mono"
               value={cfg.predictDigit}
-              onChange={(e) => onChange({ predictDigit: Math.max(0, Math.min(9, Number(e.target.value))) })}
+              onChange={(e) => {
+                const raw = e.target.value;
+                if (raw === "") return;
+                onChange({ predictDigit: Math.max(0, Math.min(9, Math.round(Number(raw)))) });
+              }}
             />
           )}
         </label>
@@ -331,9 +339,9 @@ function ControlsImpl({ cfg, onChange, connected, onConnect, onDisconnect, armed
               step={1}
               className="w-14 rounded border border-border bg-input px-1 py-0.5 text-right font-mono text-[10px]"
               value={cfg.navThresholds.botJumpTicks ?? 3}
-              onChange={(e) => {
+             onChange={(e) => {
                 const val = e.target.value;
-                setNavThreshold("botJumpTicks", val === "" ? 0 : Math.max(0, Math.floor(Number(val))));
+                setNavThreshold("botJumpTicks", val === "" ? 0 : Math.min(20, Math.max(0, Math.floor(Number(val)))));
               }}
             />
           </div>
@@ -349,7 +357,7 @@ function ControlsImpl({ cfg, onChange, connected, onConnect, onDisconnect, armed
               value={cfg.navThresholds.entryDelayTicks ?? 1}
               onChange={(e) => {
                 const val = e.target.value;
-                setNavThreshold("entryDelayTicks", val === "" ? 0 : Math.max(0, Math.floor(Number(val))));
+                setNavThreshold("entryDelayTicks", val === "" ? 0 : Math.min(20, Math.max(0, Math.floor(Number(val)))));
               }}
             />
           </div>
