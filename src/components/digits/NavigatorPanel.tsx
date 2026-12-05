@@ -11,9 +11,10 @@ interface Props {
   /** seeding progress (filled / size ticks) */
   filled: number;
   size: number;
-   market: Market;
+  market: Market;
   barrier: number;
   deadZonePct?: number;
+  hurstMinEdge?: number;
 }
 
 function pct(x: number): string {
@@ -129,12 +130,12 @@ function ParityView({ b, runsZ, duration }: { b: ParityBlock; runsZ: number; dur
     <div className={`mb-2 rounded border px-2 py-1.5 ${tone}`}>
       <div className="flex items-center justify-between gap-2">
         <span className="font-mono text-sm font-extrabold tracking-wide">{b.rec === "HOLD" ? "HOLD" : b.rec}</span>
-        <span className="font-mono text-[10px] tabular-nums">t+{duration}</span>
+     <span className="font-mono text-[10px] tabular-nums">t+{duration}</span>
       </div>
       <div className="mt-1 grid grid-cols-2 gap-x-3 font-mono text-[10px] tabular-nums">
-        <span className="text-muted-foreground">P(Even) M^D</span>
+        <span className="text-muted-foreground">P(Even) M^{duration}</span>
         <span className="text-right">{pct(b.pEven)}</span>
-        <span className="text-muted-foreground">P(Odd) M^D</span>
+        <span className="text-muted-foreground">P(Odd) M^{duration}</span>
         <span className="text-right">{pct(b.pOdd)}</span>
         <span className="text-muted-foreground">Velocity ΔP</span>
         <span className={`text-right ${b.velocity > 0 ? "text-success" : b.velocity < 0 ? "text-danger" : ""}`}>
@@ -181,7 +182,7 @@ function DirectionView({ b, duration }: { b: DirectionBlock; duration: number })
   );
 }
 
-function NavigatorPanelImpl({ result, alertElapsedMs, waiting, filled, size, market, barrier, deadZonePct }: Props) {
+function NavigatorPanelImpl({ result, alertElapsedMs, waiting, filled, size, market, barrier, deadZonePct, hurstMinEdge = 0.05 }: Props) {
   const ready = result?.alertDecision === "READY / MANUAL ALERT";
   const inWindow = ready && alertElapsedMs >= 0 && alertElapsedMs < (result?.executionCutoffMs ?? 600);
   const remaining = Math.ceil(Math.max(0, (result?.executionCutoffMs ?? 600) - alertElapsedMs));
@@ -245,7 +246,7 @@ function NavigatorPanelImpl({ result, alertElapsedMs, waiting, filled, size, mar
                       ? pct(1 - (result.digits[result.navTargetDigit]?.landingProb ?? 0.1))
                       : pct(result.digits[result.navTargetDigit]?.multiHitProb ?? 0)}
                   </span>
-                  <span className="text-muted-foreground">landing t+{result.selectedDuration}</span>
+                  <span className="text-muted-foreground">landing t+{result.settleStep ?? result.selectedDuration}</span>
                   <span className="text-right">{pct(result.digits[result.navTargetDigit]?.landingProb ?? 0)}</span>
                   <span className="text-muted-foreground">consecutive D</span>
                   <span className="text-right">{pct(result.digits[result.navTargetDigit]?.consecProb ?? 0)}</span>
@@ -286,15 +287,15 @@ function NavigatorPanelImpl({ result, alertElapsedMs, waiting, filled, size, mar
             </>
           )}
 
-          {market === "overunder" && result.overUnder && <OverUnderView b={result.overUnder} duration={result.selectedDuration} deadZonePct={deadZonePct} />}
+          {market === "overunder" && result.overUnder && <OverUnderView b={result.overUnder} duration={result.settleStep ?? result.selectedDuration} deadZonePct={deadZonePct} />}
           {market === "evenodd" && result.evenOdd && (
-            <ParityView b={result.evenOdd} runsZ={result.runsZScore} duration={result.selectedDuration} />
+            <ParityView b={result.evenOdd} runsZ={result.runsZScore} duration={result.settleStep ?? result.selectedDuration} />
           )}
-          {market === "risefall" && result.riseFall && <DirectionView b={result.riseFall} duration={result.selectedDuration} />}
+          {market === "risefall" && result.riseFall && <DirectionView b={result.riseFall} duration={result.settleStep ?? result.selectedDuration} />}
           {market !== "matches" && market !== "differs" && (
             <div className="mb-2 grid grid-cols-2 gap-x-3 font-mono text-[10px] tabular-nums">
               <span className="text-muted-foreground">Edge vs chance</span>
-              <span className={`text-right ${result.marketEdge >= 0.08 ? "text-success font-bold" : ""}`}>
+              <span className={`text-right ${result.alertDecision === "READY / MANUAL ALERT" ? "text-success font-bold" : ""}`}>
                 {pct1(result.marketEdge)}
               </span>
               <span className="text-muted-foreground">Rec probability</span>
@@ -313,11 +314,11 @@ function NavigatorPanelImpl({ result, alertElapsedMs, waiting, filled, size, mar
             <Diag label="KL EMA θ" value={result.adaptiveKlThreshold.toFixed(3)} title="Adaptive KL threshold (EMA decay)" />
             <Diag label="KS drift" value={result.ksDrift.toFixed(3)} title="Kolmogorov–Smirnov drift vs discrete uniform" />
             <Diag label="LZW ratio" value={result.lzwRatio.toFixed(3)} title="Lempel-Ziv-Welch compression ratio (lower = repeating blocks)" />
-            <Diag
+             <Diag
               label="Hurst H"
-              value={`${result.hurstH.toFixed(2)} ${Math.abs(result.hurstH - 0.5) >= 0.05 ? "✓" : "·"}`}
-              title="Rescaled-Range Hurst exponent (0.50 = random noise, >0.55 = persistent, <0.45 = mean-reverting)"
-              tone={Math.abs(result.hurstH - 0.5) >= 0.05 ? "good" : undefined}
+              value={`${result.hurstH.toFixed(2)} ${Math.abs(result.hurstH - 0.5) >= hurstMinEdge ? "✓" : "·"}`}
+              title={`Rescaled-Range Hurst exponent (0.50 = random noise, edge ≥ ${hurstMinEdge.toFixed(2)})`}
+              tone={Math.abs(result.hurstH - 0.5) >= hurstMinEdge ? "good" : undefined}
             />
             <Diag label="CUSUM" value={result.cusum.toFixed(1) + (result.cusumShift ? " ⚠shift" : "")} title="Page-Hinkley regime-shift accumulator" />
             <Diag
