@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, useEffect, useState } from "react";
 import type { AppConfig, Market, Mode, NavRuleToggles, NavThresholds } from "@/lib/deriv/types";
 import { SYMBOLS } from "@/lib/deriv/types";
 import { snapLookback } from "@/lib/deriv/storage";
@@ -59,8 +59,22 @@ const MARKETS: { key: Market; label: string }[] = [
 ];
 
 function ControlsImpl({ cfg, onChange, connected, onConnect, onDisconnect, armed, onToggleArm }: Props) {
+  const [lookbackDraft, setLookbackDraft] = useState<string>(String(cfg.lookback));
+  useEffect(() => { setLookbackDraft(String(cfg.lookback)); }, [cfg.lookback]);
+
+  const commitLookback = (raw: string) => {
+    const val = Math.floor(Number(raw));
+    if (Number.isFinite(val) && val >= 2) {
+      const clamped = Math.min(5000, val);
+      setLookbackDraft(String(clamped));
+      if (clamped !== cfg.lookback) onChange({ lookback: clamped });
+    } else {
+      setLookbackDraft(String(cfg.lookback));
+    }
+  };
 
   const setNavRule = (k: keyof NavRuleToggles, v: boolean) =>
+
     onChange({ navRules: { ...cfg.navRules, [k]: v } });
 
   const setNavThreshold = (k: NumericNavThresholdKey, v: number) => {
@@ -104,21 +118,13 @@ function ControlsImpl({ cfg, onChange, connected, onConnect, onDisconnect, armed
          <label className="flex flex-col gap-1">
           <span className="text-muted-foreground">Lookback (2-5000)</span>
           <div className="flex gap-1">
-            <input
+          <input
               type="number" min={2} max={5000} step={1}
               className="w-16 rounded border border-input bg-background px-2 py-1.5 font-mono"
-              value={cfg.lookback || ""}
-              onChange={(e) => {
-                const raw = e.target.value;
-                if (raw === "") { onChange({ lookback: 0 }); return; }
-                const val = Math.floor(Number(raw));
-                if (Number.isFinite(val)) {
-                  onChange({ lookback: Math.min(5000, Math.max(1, val)) });
-                }
-              }}
-              onBlur={() => {
-                if (!cfg.lookback || cfg.lookback < 2) onChange({ lookback: 2 });
-              }}
+              value={lookbackDraft}
+              onChange={(e) => setLookbackDraft(e.target.value)}
+              onBlur={() => commitLookback(lookbackDraft)}
+              onKeyDown={(e) => { if (e.key === "Enter") commitLookback(lookbackDraft); }}
             />
             <select
               className="min-w-0 flex-1 rounded border border-input bg-background px-1 py-1.5 font-mono"
