@@ -888,8 +888,9 @@ export default function DigitsApp() {
     }
     const ema = priceEma(p);
     const vol = volatilityState(d);
-    const hmm = hmmState(buf);
-    const poissonW = poissonClusterWeights(buf);
+    const lbBuf = buf.slice(-activeLb);
+    const hmm = hmmState(lbBuf);
+    const poissonW = poissonClusterWeights(lbBuf);
     const ctxWeighted = applyContextWeights(derived.ens.posterior, {
       direction: ema.direction,
       volatility: vol.state,
@@ -1149,19 +1150,16 @@ export default function DigitsApp() {
                       ? navResult.marketRecProb
                       : Math.min(1, Number(context.weighted?.[cfg.predictDigit] ?? 0.10))))
           }
-          confidenceAdjust={engineReport?.confidenceAdjust ?? null}
-         highlight={
-            cfg.market === "differs"
-              ? (navResult?.digits?.[cfg.predictDigit]?.landingProb !== undefined
-                  ? navResult.digits[cfg.predictDigit].landingProb <= (cfg.navThresholds?.differsProbabilityCeilingPct ?? 12) / 100
-                  : false)
-              : Boolean(
-                  navResult &&
-                  navResult.alertDecision === "READY / MANUAL ALERT" &&
-                  navResult.navTargetDigit === cfg.predictDigit
-                )
-          }
-          entryPrice={openEntry?.price}
+          matched={matched}
+          armed={armed}
+          highlight={Boolean(
+            (cfg.market === "matches" || cfg.market === "differs") &&
+            navResult &&
+            navResult.alertDecision === "READY / MANUAL ALERT" &&
+            navResult.navTargetDigit === cfg.predictDigit
+          )}
+          entryPrice={openEntry?.price ?? null}
+
           lastPrice={lastPrice}
           pip={pip}
         />
