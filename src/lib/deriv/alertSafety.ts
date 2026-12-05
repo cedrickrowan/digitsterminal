@@ -73,7 +73,8 @@ export function isNavigatorAlertEligible(
     result.market !== config.market ||
     result.selectedDuration !== config.duration ||
     result.decisionSignature !== alertDecisionSignature(config) ||
-    (currentTickId !== undefined && result.tickId !== currentTickId)
+    (currentTickId !== undefined && result.tickId !== currentTickId) ||
+    result.bufferFilled < result.bufferSize
   ) {
     return false;
   }
