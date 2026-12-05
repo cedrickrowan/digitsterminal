@@ -232,24 +232,54 @@ self.onmessage = (e: MessageEvent<InMsg>) => {
       // dedicated throwaway engine (the live buffer is never touched).
       const digits = msg.digits.filter((d) => d >= 0 && d <= 9);
       let result: EngineResult | null = null;
-      const targetLookback = Math.max(21, Math.min(digits.length, Math.round(msg.lookback ?? digits.length)));
-      if (digits.length >= targetLookback) {
+      const requestedLookback = Math.min(5000, Math.max(2, Math.round(msg.lookback ?? digits.length)));
+      const targetLookback = Math.min(digits.length, requestedLookback);
+      if (targetLookback >= 2) {
         const scanDigits = digits.slice(-targetLookback);
         const scanPrices = msg.prices.slice(-targetLookback);
         const scanEngine = new DigitsEngine(targetLookback);
         const deltas: number[] = [];
-        for (let i = 1; i < msg.prices.length; i++) {
-          deltas.push(Math.abs(msg.prices[i] - msg.prices[i - 1]));
+        for (let i = 1; i < scanPrices.length; i++) {
+          deltas.push(Math.abs(scanPrices[i] - scanPrices[i - 1]));
         }
-      let unifiedPrior: number[] | undefined;
-        if (digits.length >= 20) {
-          const preHorizon = Math.max(0, Number(msg.navThresholds?.entryDelayTicks ?? 1)) + Math.max(1, msg.duration);
-          const pre = runPreArrivalAnalysis(digits, deltas, assetTypeOf(msg.symbol), preHorizon);
-          if (pre.physics.ready) {
-            const rawPrior = pre.forecasts.map((f) => f.preArrivalProbability / 100);
-            const sum = rawPrior.reduce((a, b) => a + b, 0);
-            unifiedPrior = sum > 0 ? rawPrior.map((p) => p / sum) : undefined;
+        let unifiedPrior: number[] | undefined;
+        if (scanDigits.length >= 20) {
+          const tmpEng = new DigitEngine(targetLookback);
+          tmpEng.seed(scanDigits);
+          const rep = tmpEng.analyze({
+            symbol: msg.symbol,
+            market: msg.market,
+            duration: msg.duration,
+            barrier: msg.barrier,
+            predictDigit: msg.predictDigit ?? 0,
+            lookback: targetLookback,
+            mode: "manual",
+            stake: 1,
+            latencyOffsetMs: 0,
+            safePingMs: 350,
+            safeGapMs: 3000,
+          } as AppConfig);
+          const base = new Array<number>(10);
+          let baseSum = 0;
+          for (let d = 0; d < 10; d++) {
+            const v = 0.5 * (rep.higherOrder.order2[d] ?? 0.1) + 0.5 * (rep.higherOrder.order3[d] ?? 0.1);
+            base[d] = Math.max(1e-4, v);
+            baseSum += base[d];
           }
+          for (let d = 0; d < 10; d++) base[d] /= baseSum;
+          const ema = priceEma(scanPrices);
+          const vol = volatilityState(deltas);
+          const hmm = hmmState(scanDigits);
+          const poissonW = poissonClusterWeights(scanDigits);
+          const ctxWeighted = applyContextWeights(base, {
+            direction: ema.direction,
+            volatility: vol.state,
+            hmm: hmm.state,
+            poissonWeights: poissonW,
+          });
+          const preHorizon = Math.max(0, Number(msg.navThresholds?.entryDelayTicks ?? 1)) + Math.max(1, msg.duration);
+          const pre = runPreArrivalAnalysis(scanDigits, deltas, assetTypeOf(msg.symbol), preHorizon);
+          unifiedPrior = pre.physics.ready ? fusePreArrival(ctxWeighted, pre.forecasts) : ctxWeighted;
         }
          result = scanEngine.evaluateSnapshot(scanDigits, scanPrices, {
           price: scanPrices[scanPrices.length - 1] ?? 0,
