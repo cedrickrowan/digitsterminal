@@ -902,7 +902,6 @@ export default function DigitsApp() {
     const weighted = pre.physics.ready
       ? fusePreArrival(ctxWeighted, pre.forecasts)
       : ctxWeighted;
-    
     let topDigit = 0;
     for (let i = 1; i < 10; i++) if (weighted[i] > weighted[topDigit]) topDigit = i;
     const router = buildSignalRouter(weighted, derived.split.pEven, {
