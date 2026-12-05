@@ -1700,6 +1700,11 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       const consecProb = D <= 1
         ? landingProb
         : this.computeRunAtLeastOnce(currDigit, d, D, D, this.dpRunA, this.dpRunB, botJump, entryDelay, totalContracts);
+      digitMetrics.push({
+        digit: d,
+        landingProb,
+        atLeastOneHitProb,
+        multiHitProb,
         consecProb,
         pairProb,
         tripleProb,
