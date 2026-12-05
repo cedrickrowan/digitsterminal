@@ -65,8 +65,9 @@ recomputeOnly?: boolean;
 }
 export interface DigitMetrics {
   digit: number;
-  landingProb: number; // Exact probability of landing on tick t+D
-  multiHitProb: number; // Exact probability of >= 2 appearances in {t+1..t+D}
+  landingProb: number; // Exact probability of landing on tick t+settleStep
+  atLeastOneHitProb: number; // Exact probability of >= 1 win across C1..Max Contracts
+  multiHitProb: number; // Exact probability of >= 2 appearances across contract schedule
   consecProb: number; // Exact probability of D consecutive appearances
   pairProb: number; // Exact probability of >= 1 adjacent pair (d,d)
   tripleProb: number; // Exact probability of >= 1 adjacent triple (d,d,d)
@@ -124,6 +125,7 @@ export interface EngineResult {
   currentTick: number;
   currentPrice: string;
   selectedDuration: number;
+  settleStep: number;
   topTargetDigit: number;
   topTargetProb: number;
   multiHitProb: number;
@@ -165,6 +167,7 @@ export interface EngineResult {
   marketEdge: number; // probability edge vs the random baseline (0..1)
   marketScore: number; // ranking score for the multi-market scanner
   marketRecProb: number; // horizon probability of the recommended side
+  marketMultiContractProb: number; // exact >=1 hit prob across C1..Max Contracts (Matches)
 
   // Network & Safety
   executionCutoffMs: number;
@@ -728,8 +731,8 @@ export class DigitsEngine {
   //   run DP needs 10 × (runLength+1) × 2 ≤ 80 states.
   private readonly dpHitA: Float64Array = new Float64Array(40);
   private readonly dpHitB: Float64Array = new Float64Array(40);
-  private readonly dpRunA: Float64Array = new Float64Array(80);
-  private readonly dpRunB: Float64Array = new Float64Array(80);
+  private readonly dpRunA: Float64Array = new Float64Array(2020);
+  private readonly dpRunB: Float64Array = new Float64Array(2020);
   private readonly pairCounts = new Int32Array(100);
   private readonly margX = new Int32Array(10);
   private readonly margY = new Int32Array(10);
@@ -983,13 +986,14 @@ export class DigitsEngine {
   const initialDelay = entryDelay >= 0 ? entryDelay : 1;
   const postContractRest = botJump >= 0 ? botJump : 0;
   const isBotStrideMode = postContractRest > 0 || initialDelay > 0;
-  const contractsSpan = Math.max(requiredHits, Math.min(20, Math.max(1, Math.floor(maxContracts))));
+  const contractsSpan = Math.min(20, Math.max(1, Math.floor(maxContracts)));
+  if (isBotStrideMode && contractsSpan < requiredHits) return 0.0;
 
   const totalSteps = isBotStrideMode
     ? initialDelay + D + (contractsSpan - 1) * (postContractRest + D)
     : Math.max(D, contractsSpan);
-    if (totalSteps <= 0) return 0.0;
-
+  if (totalSteps < requiredHits) return 0.0;
+      
     const width = requiredHits + 1;
     bufA.fill(0);
     bufA[startDigit * width + 0] = 1.0;
@@ -1056,12 +1060,13 @@ export class DigitsEngine {
     const initialDelay = entryDelay >= 0 ? entryDelay : 1;
     const postContractRest = botJump >= 0 ? botJump : 0;
     const isBotStrideMode = postContractRest > 0 || initialDelay > 0;
-    const contractsSpan = Math.max(runLength, Math.min(20, Math.max(1, Math.floor(maxContracts))));
+    const contractsSpan = Math.min(20, Math.max(1, Math.floor(maxContracts)));
+    if (isBotStrideMode && contractsSpan < runLength) return 0.0;
 
     const totalSteps = isBotStrideMode
       ? initialDelay + D + (contractsSpan - 1) * (postContractRest + D)
       : Math.max(D, contractsSpan);
-    if (totalSteps <= 0) return 0.0;
+    if (totalSteps < runLength) return 0.0;
 
     const initialRun = initialDelay === 0 && startDigit === targetDigit ? 1 : 0;
     const initialSeen = initialRun >= runLength ? 1 : 0;
@@ -1128,7 +1133,8 @@ export class DigitsEngine {
 
   /** AMI between X_t and X_{t+k} with Miller-Madow bias correction (bits). */
   private amiAtLag(k: number): number {
-    const nPairs = this.bufferSize - k;
+    const N = Math.min(this.count, this.bufferSize);
+    const nPairs = N - k;
     if (nPairs <= 20) return 0;
     this.pairCounts.fill(0);
     this.margX.fill(0);
@@ -1159,8 +1165,9 @@ export class DigitsEngine {
 
   /** Lempel-Ziv-Welch compression ratio: dictionary phrases / N. Lower ratio
    *  indicates repeating block sequences (blueprint §6.5). */
-  private lzwRatio(): number {
-    const N = this.bufferSize;
+    private lzwRatio(): number {
+    const N = Math.min(this.count, this.bufferSize);
+    if (N <= 0) return 1;
     this.lzwDict.clear();
     let phrases = 0;
     let w = -1; // current phrase, -1 = empty
@@ -1181,8 +1188,8 @@ export class DigitsEngine {
 
   /** Fast Rescaled-Range (R/S) Hurst Exponent over the active digit buffer.
    *  H ≈ 0.50 = pure random walk; H > 0.55 = trending/persistent; H < 0.45 = mean-reverting. */
-  private computeHurst(): number {
-    const N = this.bufferSize;
+    private computeHurst(): number {
+    const N = Math.min(this.count, this.bufferSize);
     if (N < 16) return 0.5;
 
     let mean = 0;
@@ -1358,9 +1365,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     // Keep the horizon matrix at the selected contract duration D. Entry delay
     // and bot jump are applied separately to contract-stride and DP estimates.
     const settleStep = Math.max(1, entryDelay + D);
-    this.matPower10x10(this.T1, D, this.TD);
     this.matPower10x10(this.T1, settleStep, this.TSettle);
-
 
         // =========================================================================
     // 5. ADVANCED PRNG MODULE: CONTEXT-TREE WEIGHTING (CTW) HIGH-ORDER MEMORY
@@ -1681,8 +1686,11 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const rawMaxContracts = input.navThresholds?.maxContracts;
     const totalContracts = Number.isFinite(rawMaxContracts) ? Math.min(20, Math.max(1, Math.floor(rawMaxContracts!))) : 5;
 
-      for (let d = 0; d < 10; d++) {
+       for (let d = 0; d < 10; d++) {
       const landingProb = this.TSettle[currOffset + d];
+      const atLeastOneHitProb = totalContracts <= 1 && (entryDelay > 0 || botJump > 0)
+        ? landingProb
+        : this.computeHitCountProb(currDigit, d, D, 1, this.dpHitA, this.dpHitB, botJump, entryDelay, totalContracts);
 
       // Exact Multi-Appearance & Consecutive Run via Dynamic Programming (aligned with Entry Delay, Duration, Bot Jump & Max Contracts)
       const multiHitProb = this.computeHitCountProb(currDigit, d, D, 2, this.dpHitA, this.dpHitB, botJump, entryDelay, totalContracts);
@@ -1691,11 +1699,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       const tripleProb = this.computeRunAtLeastOnce(currDigit, d, D, 3, this.dpRunB, this.dpRunA, botJump, entryDelay, totalContracts);
       const consecProb = D <= 1
         ? landingProb
-        : this.computeRunAtLeastOnce(currDigit, d, D, D, this.dpRunA, this.dpRunB, botJump, entryDelay, Math.max(D, totalContracts));
-      digitMetrics.push({
-        digit: d,
-        landingProb,
-        multiHitProb,
+        : this.computeRunAtLeastOnce(currDigit, d, D, D, this.dpRunA, this.dpRunB, botJump, entryDelay, totalContracts);
         consecProb,
         pairProb,
         tripleProb,
@@ -1891,7 +1895,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       marketRecProb = pDiffers;
       marketEdge = pDiffers - 0.90;
       marketScore = Math.max(0, marketEdge);
-        } else {
+                } else {
       marketAction = `DIGIT ${targetDigit}`;
 
       const trueLandingProb = this.TSettle[currOffset + targetDigit];
@@ -1899,6 +1903,8 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       marketEdge = trueLandingProb - 0.10; // Edge over the 10% uniform random floor
       marketScore = Math.max(0, marketEdge);
     }
+    const marketMultiContractProb =
+    market === "matches" ? digitMetrics[targetDigit].atLeastOneHitProb : marketRecProb;
 
         // 9. Alert decision — dual ping gates + market-aware probability floors.
     let alertDecision: EngineResult["alertDecision"] = "HOLD / NO SIGNAL";
@@ -2022,6 +2028,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       currentTick: currDigit,
       currentPrice: fmtPrice,
       selectedDuration: D,
+      settleStep,
       topTargetDigit: topPick,
       topTargetProb: digitMetrics[topPick].landingProb,
       multiHitProb: digitMetrics[topPick].multiHitProb,
@@ -2055,6 +2062,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       marketEdge,
       marketScore,
       marketRecProb,
+      marketMultiContractProb,
       navTargetDigit: targetDigit,
       navTargetFresh: targetFresh,
       navRulesEnabled,
