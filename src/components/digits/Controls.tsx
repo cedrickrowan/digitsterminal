@@ -58,9 +58,31 @@ const MARKETS: { key: Market; label: string }[] = [
   { key: "risefall", label: "Rise/Fall" },
 ];
 
-function ControlsImpl({ cfg, onChange, connected, onConnect, onDisconnect, armed, onToggleArm }: Props) {
+  function ControlsImpl({ cfg, onChange, connected, onConnect, onDisconnect, armed, onToggleArm }: Props) {
   const [lookbackDraft, setLookbackDraft] = useState<string>(String(cfg.lookback));
   useEffect(() => { setLookbackDraft(String(cfg.lookback)); }, [cfg.lookback]);
+
+  const [barrierDraft, setBarrierDraft] = useState<string>(String(cfg.barrier));
+  useEffect(() => { setBarrierDraft(String(cfg.barrier)); }, [cfg.barrier]);
+
+  const [predictDraft, setPredictDraft] = useState<string>(String(cfg.predictDigit));
+  useEffect(() => { setPredictDraft(String(cfg.predictDigit)); }, [cfg.predictDigit]);
+
+  const commitDigit = (raw: string, fallback: number, apply: (v: number) => void, setDraft: (s: string) => void) => {
+    const trimmed = raw.trim();
+    if (trimmed === "") {
+      setDraft(String(fallback));
+      return;
+    }
+    const val = Math.round(Number(trimmed));
+    if (Number.isFinite(val)) {
+      const clamped = Math.max(0, Math.min(9, val));
+      setDraft(String(clamped));
+      if (clamped !== fallback) apply(clamped);
+    } else {
+      setDraft(String(fallback));
+    }
+  };
 
   const commitLookback = (raw: string) => {
     const val = Math.floor(Number(raw));
@@ -145,26 +167,40 @@ function ControlsImpl({ cfg, onChange, connected, onConnect, onDisconnect, armed
           <span className="text-muted-foreground">
             {cfg.market === "overunder" ? "Barrier (0-9)" : "Predict digit"}
           </span>
-         {cfg.market === "overunder" ? (
+        {cfg.market === "overunder" ? (
             <input
-              type="number" min={0} max={9}
+              type="number" min={0} max={9} step={1} inputMode="numeric"
               className="rounded border border-input bg-background px-2 py-1.5 font-mono"
-              value={cfg.barrier}
+              value={barrierDraft}
               onChange={(e) => {
                 const raw = e.target.value;
-                if (raw === "") return;
-                onChange({ barrier: Math.max(0, Math.min(9, Math.round(Number(raw)))) });
+                setBarrierDraft(raw);
+                if (raw.trim() !== "" && Number.isFinite(Number(raw))) {
+                  const clamped = Math.max(0, Math.min(9, Math.round(Number(raw))));
+                  if (clamped !== cfg.barrier) onChange({ barrier: clamped });
+                }
+              }}
+              onBlur={() => commitDigit(barrierDraft, cfg.barrier, (v) => onChange({ barrier: v }), setBarrierDraft)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") commitDigit(barrierDraft, cfg.barrier, (v) => onChange({ barrier: v }), setBarrierDraft);
               }}
             />
           ) : (
             <input
-              type="number" min={0} max={9}
+              type="number" min={0} max={9} step={1} inputMode="numeric"
               className="rounded border border-input bg-background px-2 py-1.5 font-mono"
-              value={cfg.predictDigit}
+              value={predictDraft}
               onChange={(e) => {
                 const raw = e.target.value;
-                if (raw === "") return;
-                onChange({ predictDigit: Math.max(0, Math.min(9, Math.round(Number(raw)))) });
+                setPredictDraft(raw);
+                if (raw.trim() !== "" && Number.isFinite(Number(raw))) {
+                  const clamped = Math.max(0, Math.min(9, Math.round(Number(raw))));
+                  if (clamped !== cfg.predictDigit) onChange({ predictDigit: clamped });
+                }
+              }}
+              onBlur={() => commitDigit(predictDraft, cfg.predictDigit, (v) => onChange({ predictDigit: v }), setPredictDraft)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") commitDigit(predictDraft, cfg.predictDigit, (v) => onChange({ predictDigit: v }), setPredictDraft);
               }}
             />
           )}
