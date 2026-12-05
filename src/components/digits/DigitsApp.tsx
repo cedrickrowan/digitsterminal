@@ -898,14 +898,11 @@ export default function DigitsApp() {
     });
     
     const preHorizon = Math.max(0, Number(cfg.navThresholds?.entryDelayTicks ?? 1)) + Math.max(1, cfg.duration);
-    const context = useMemo(() => {
-    const activeLb = Math.min(MAX_BUFFER, Math.max(2, Math.round(cfg.lookback || 100)));
-    const p = priceSeriesRef.current ? priceSeriesRef.current.toArray().slice(-activeLb) : [];
-    const d = priceDeltasRef.current ? priceDeltasRef.current.toArray().slice(-activeLb) : [];
+    const pre = runPreArrivalAnalysis(buf.slice(-activeLb), d, assetTypeOf(cfgRef.current.symbol), preHorizon);
     const weighted = pre.physics.ready
       ? fusePreArrival(ctxWeighted, pre.forecasts)
       : ctxWeighted;
-      
+    
     let topDigit = 0;
     for (let i = 1; i < 10; i++) if (weighted[i] > weighted[topDigit]) topDigit = i;
     const router = buildSignalRouter(weighted, derived.split.pEven, {
