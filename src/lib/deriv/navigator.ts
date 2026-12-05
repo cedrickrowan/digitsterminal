@@ -724,6 +724,7 @@ export class DigitsEngine {
   private prevPRise: number = -1;
   private prevPFall: number = -1;
   private readonly prevRuleMetrics: Map<string, number> = new Map();
+  private readonly currRuleMetrics: Map<string, number> = new Map();
   private lastSlopeTickId: number = -1;
 
   // Dynamic Programming state tables for exact multi-hit calculation.
@@ -897,6 +898,8 @@ export class DigitsEngine {
     this.prevPFall = other.prevPFall;
     this.prevRuleMetrics.clear();
     for (const [key, value] of other.prevRuleMetrics) this.prevRuleMetrics.set(key, value);
+    this.currRuleMetrics.clear();
+    for (const [key, value] of other.currRuleMetrics) this.currRuleMetrics.set(key, value);
     this.lastSlopeTickId = other.lastSlopeTickId;
     this.lorenzX = other.lorenzX;
     this.lorenzY = other.lorenzY;
@@ -930,6 +933,7 @@ export class DigitsEngine {
     this.prevPRise = -1;
     this.prevPFall = -1;
     this.prevRuleMetrics.clear();
+    this.currRuleMetrics.clear();
     this.lastSlopeTickId = -1;
   }
 
@@ -1259,7 +1263,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     private computeAll(digit: number, input: EngineTickInput, t0: number): EngineResult | null {
     const N = Math.min(this.count, this.bufferSize);
     if (N < 2) return null;
-    const D = Math.max(1, Math.min(100, Math.floor(input.duration || 3)));
+    const D = Math.max(1, Math.min(100, Math.floor(input.duration || 1)));
     const tickIdNow = input.tickId ?? -1;
     const isNewLiveTick = Number.isFinite(tickIdNow) && tickIdNow >= 0 && tickIdNow !== this.lastSlopeTickId;
     const currDigit = this.buffer[N - 1];
@@ -1569,13 +1573,14 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
 
     // 4. Micro-window KL Divergence (last microWindow ticks)
     this.freqMicro.fill(0);
-    const microStart = N - this.microWindow;
+    const microStart = Math.max(0, N - this.microWindow);
+    const microCount = Math.max(1, N - microStart);
     for (let i = microStart; i < N; i++) {
       this.freqMicro[this.buffer[i]]++;
     }
     let dKl = 0.0;
     for (let i = 0; i < 10; i++) {
-      const p = (this.freqMicro[i] + 1e-5) / this.microWindow;
+      const p = (this.freqMicro[i] + 1e-5) / microCount;
       dKl += p * Math.log2(p / 0.1);
     }
     this.emaKl = (1.0 - this.alpha) * this.emaKl + this.alpha * dKl;
@@ -1649,7 +1654,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
 
     // 7. Scaled Fatigue & Streak Filter
     this.freqTail.fill(0);
-    const tailStart = N - this.tailWindow;
+    const tailStart = Math.max(0, N - this.tailWindow);
     const streakedDigits = new Set<number>();
 
     for (let i = tailStart; i < N; i++) {
@@ -1660,11 +1665,11 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     }
 
     const recentSet = new Set<number>();
-    for (let i = N - this.recentWindow; i < N; i++) {
+    for (let i = Math.max(0, N - this.recentWindow); i < N; i++) {
       recentSet.add(this.buffer[i]);
     }
     const countRecent = new Int32Array(10);
-    for (let i = N - this.countWindow; i < N; i++) {
+    for (let i = Math.max(0, N - this.countWindow); i < N; i++) {
       countRecent[this.buffer[i]]++;
     }
 
@@ -1931,7 +1936,11 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     // Strict directional slope:
     // - Matches: every enabled numeric rule must be strictly strengthening beyond its threshold
     // - Differs: landing probability must be strictly decreasing below the ceiling
-    let allRulesIncreasing = true;
+   if (isNewLiveTick) {
+      this.prevRuleMetrics.clear();
+      for (const [k, v] of this.currRuleMetrics) this.prevRuleMetrics.set(k, v);
+    }
+      let allRulesIncreasing = true;
     for (const h of navRuleHits) {
       if (!h.enabled || h.slopeDir === "none" || h.metric === undefined) continue;
       const key = `${targetDigit}:${h.rule}`;
@@ -2011,7 +2020,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       }
       for (const h of navRuleHits) {
         if (h.metric !== undefined && h.slopeDir !== "none") {
-          this.prevRuleMetrics.set(`${targetDigit}:${h.rule}`, h.metric);
+          this.currRuleMetrics.set(`${targetDigit}:${h.rule}`, h.metric);
         }
       }
     }
@@ -2041,7 +2050,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       pairProb: digitMetrics[topPick].pairProb,
       tripleProb: digitMetrics[topPick].tripleProb,
       threeHitProb: digitMetrics[topPick].threeHitProb,
-      bufferSize: N,
+      bufferSize: this.bufferSize,
       bufferFilled: this.count,
       runsZScore: zRun,
       klDivergence: dKl,
