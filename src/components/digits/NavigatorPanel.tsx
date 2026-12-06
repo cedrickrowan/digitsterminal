@@ -1,5 +1,5 @@
 import { memo } from "react";
-import type { EngineResult, OverUnderBlock, ParityBlock, DirectionBlock } from "@/lib/deriv/navigator";
+import type { EngineResult, OverUnderBlock, ParityBlock, DirectionBlock, TickTrendDir } from "@/lib/deriv/navigator";
 import type { Market } from "@/lib/deriv/types";
 
 interface Props {
@@ -15,6 +15,15 @@ interface Props {
   barrier: number;
   deadZonePct?: number;
   hurstMinEdge?: number;
+  requireTickTrend?: boolean;
+  onToggleTickTrend?: (next: boolean) => void;
+}
+
+function TrendBadge({ dir }: { dir?: TickTrendDir }) {
+  if (!dir) return null;
+  if (dir === "up") return <span className="font-bold text-success" title="Increasing tick-over-tick">↑</span>;
+  if (dir === "down") return <span className="font-bold text-danger" title="Decreasing tick-over-tick">↓</span>;
+  return <span className="text-muted-foreground" title="Flat tick-over-tick">→</span>;
 }
 
 function pct(x: number): string {
@@ -101,9 +110,9 @@ function OverUnderView({ b, duration, deadZonePct = 10 }: { b: OverUnderBlock; d
       )}
       <div className="mt-1 grid grid-cols-2 gap-x-3 font-mono text-[10px] tabular-nums">
         <span className="text-muted-foreground">P(Over {b.barrier})</span>
-        <span className="text-right">{pct(b.pOver)}</span>
+        <span className="text-right">{pct(b.pOver)} <TrendBadge dir={b.overTrend} /></span>
         <span className="text-muted-foreground">P(Under {b.barrier})</span>
-        <span className="text-right">{pct(b.pUnder)}</span>
+        <span className="text-right">{pct(b.pUnder)} <TrendBadge dir={b.underTrend} /></span>
         <span className="text-muted-foreground">P(= {b.barrier}) risk</span>
         <span className={`text-right ${b.deadZone ? "text-danger font-bold" : ""}`}>{pct(b.pTie)}</span>
         <span className="text-muted-foreground">Velocity ΔP over</span>
@@ -134,9 +143,9 @@ function ParityView({ b, runsZ, duration }: { b: ParityBlock; runsZ: number; dur
       </div>
       <div className="mt-1 grid grid-cols-2 gap-x-3 font-mono text-[10px] tabular-nums">
         <span className="text-muted-foreground">P(Even) M^{duration}</span>
-        <span className="text-right">{pct(b.pEven)}</span>
+        <span className="text-right">{pct(b.pEven)} <TrendBadge dir={b.evenTrend} /></span>
         <span className="text-muted-foreground">P(Odd) M^{duration}</span>
-        <span className="text-right">{pct(b.pOdd)}</span>
+        <span className="text-right">{pct(b.pOdd)} <TrendBadge dir={b.oddTrend} /></span>
         <span className="text-muted-foreground">Velocity ΔP</span>
         <span className={`text-right ${b.velocity > 0 ? "text-success" : b.velocity < 0 ? "text-danger" : ""}`}>
           {pct1(b.velocity)}
@@ -164,9 +173,9 @@ function DirectionView({ b, duration }: { b: DirectionBlock; duration: number })
       </div>
       <div className="mt-1 grid grid-cols-2 gap-x-3 font-mono text-[10px] tabular-nums">
         <span className="text-muted-foreground">P(Rise)</span>
-        <span className="text-right">{pct(b.pRise)}</span>
+        <span className="text-right">{pct(b.pRise)} <TrendBadge dir={b.riseTrend} /></span>
         <span className="text-muted-foreground">P(Fall)</span>
-        <span className="text-right">{pct(b.pFall)}</span>
+        <span className="text-right">{pct(b.pFall)} <TrendBadge dir={b.fallTrend} /></span>
         <span className="text-muted-foreground">Velocity ΔP</span>
         <span className={`text-right ${b.velocity > 0 ? "text-success" : b.velocity < 0 ? "text-danger" : ""}`}>
           {pct1(b.velocity)}
@@ -182,7 +191,7 @@ function DirectionView({ b, duration }: { b: DirectionBlock; duration: number })
   );
 }
 
-function NavigatorPanelImpl({ result, alertElapsedMs, waiting, filled, size, market, barrier, deadZonePct, hurstMinEdge = 0.05 }: Props) {
+function NavigatorPanelImpl({ result, alertElapsedMs, waiting, filled, size, market, barrier, deadZonePct, hurstMinEdge = 0.05, requireTickTrend = false, onToggleTickTrend }: Props) {
   const ready = result?.alertDecision === "READY / MANUAL ALERT";
   const inWindow = ready && alertElapsedMs >= 0 && alertElapsedMs < (result?.executionCutoffMs ?? 600);
   const remaining = Math.ceil(Math.max(0, (result?.executionCutoffMs ?? 600) - alertElapsedMs));
@@ -197,13 +206,28 @@ function NavigatorPanelImpl({ result, alertElapsedMs, waiting, filled, size, mar
 
   return (
     <div className="rounded-md border border-border bg-card px-3 py-2">
-      <div className="mb-1.5 flex items-center justify-between">
+      <div className="mb-1.5 flex items-center justify-between gap-2">
         <span className="text-xs font-semibold tracking-wide">DIGITS NAVIGATOR · exact engine</span>
-        <span className="font-mono text-[10px] text-muted-foreground">
-          D={bufLabel}
-        </span>
+        <div className="flex items-center gap-1.5">
+          {onToggleTickTrend && (
+            <button
+              type="button"
+              onClick={() => onToggleTickTrend(!requireTickTrend)}
+              title="Toggle tick-over-tick slope requirement (↑/↓)"
+              className={`rounded border px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider ${
+                requireTickTrend
+                  ? "border-cyan bg-cyan/15 text-cyan font-bold"
+                  : "border-input bg-background text-muted-foreground"
+              }`}
+            >
+              Trend Gate: {requireTickTrend ? "ON" : "OFF"}
+            </button>
+          )}
+          <span className="font-mono text-[10px] text-muted-foreground">
+            D={bufLabel}
+          </span>
+        </div>
       </div>
-
       {waiting ? (
         <div className="py-3 text-center font-mono text-[11px] text-muted-foreground">
           seeding {size}-tick buffer… {filled}/{size}
@@ -269,8 +293,8 @@ function NavigatorPanelImpl({ result, alertElapsedMs, waiting, filled, size, mar
                       key={h.rule}
                       className={`flex items-center justify-between gap-2 font-mono text-[9px] ${h.enabled ? "" : "opacity-40"}`}
                     >
-                      <span className={h.enabled ? (h.pass ? "text-success" : "text-danger") : "text-muted-foreground"}>
-                        {h.enabled ? (h.pass ? "✓" : "✗") : "·"} {h.label}
+                     <span className={h.enabled ? (h.pass ? "text-success" : "text-danger") : "text-muted-foreground"}>
+                        {h.enabled ? (h.pass ? "✓" : "✗") : "·"} {h.label} <TrendBadge dir={h.trendDir} />
                       </span>
                       <span className="truncate text-muted-foreground">{h.detail}</span>
                     </div>
