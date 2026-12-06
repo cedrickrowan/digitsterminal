@@ -8,6 +8,18 @@ interface Props {
 /** Session scorecard: realized simulated outcomes vs the engine's expected
  *  probability for the same entries. A positive edge means the engine is
  *  beating its own expectation over the session. */
+function defaultExpectedFor(s: Signal): number {
+  const market = s.market ?? "matches";
+  if (market === "differs") return 0.9;
+  if (market === "evenodd" || market === "risefall") return 0.5;
+  if (market === "overunder") {
+    const b = typeof s.digit === "number" && Number.isFinite(s.digit) ? Math.max(0, Math.min(9, Math.round(s.digit))) : 4;
+    const isUnder = typeof s.side === "string" && s.side.toLowerCase() === "under";
+    return isUnder ? b / 10 : (9 - b) / 10;
+  }
+  return 0.1;
+}
+
 function SessionScorecardImpl({ signals }: Props) {
   const resolved = signals.filter((s) => s.result === "win" || s.result === "loss");
   const wins = resolved.reduce((a, s) => a + (s.result === "win" ? 1 : 0), 0);
@@ -15,12 +27,12 @@ function SessionScorecardImpl({ signals }: Props) {
   const realized = resolved.length ? wins / resolved.length : 0;
   const expected = resolved.length
     ? resolved.reduce(
-        (a, s) => a + (typeof s.expected === "number" && Number.isFinite(s.expected) ? s.expected : 0.1),
+        (a, s) => a + (typeof s.expected === "number" && Number.isFinite(s.expected) ? s.expected : defaultExpectedFor(s)),
         0,
       ) / resolved.length
     : 0;
   const edge = realized - expected;
-
+  
   const Row = ({ label, value, tone }: { label: string; value: string; tone?: "good" | "bad" }) => (
     <div className="flex items-center justify-between gap-2">
       <span className="text-[10px] text-muted-foreground">{label}</span>
