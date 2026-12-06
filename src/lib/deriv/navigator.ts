@@ -452,10 +452,10 @@ function buildNavRuleHits(
   });
 
   // ==================== 11 NAVIGATOR RULES ====================
-  // 8. Multi-hit >= 2 across contract settlement opportunities (Matches: >= thr; Differs: <= thr)
+ // 8. Multi-hit >= 2 across contract settlement opportunities (Matches: >= thr; Differs: <= thr)
 const mHit = tm ? tm.multiHitProb * 100 : 0;
 const mHitThr = t.multiHitPct ?? 7;
-const mHitSpan = (entryDelay > 0 || jumpTicks > 0) ? maxRuns : Math.max(duration, maxRuns);
+const mHitSpan = maxRuns;
 hits.push({
   rule: "multiHit",
   label: `Multi-hit ≥ 2 (${mHitSpan})`,
@@ -989,13 +989,10 @@ export class DigitsEngine {
 
   const initialDelay = entryDelay >= 0 ? entryDelay : 1;
   const postContractRest = botJump >= 0 ? botJump : 0;
-  const isBotStrideMode = postContractRest > 0 || initialDelay > 0;
   const contractsSpan = Math.min(20, Math.max(1, Math.floor(maxContracts)));
-  if (isBotStrideMode && contractsSpan < requiredHits) return 0.0;
+  if (contractsSpan < requiredHits) return 0.0;
 
-  const totalSteps = isBotStrideMode
-    ? initialDelay + D + (contractsSpan - 1) * (postContractRest + D)
-    : Math.max(D, contractsSpan);
+  const totalSteps = initialDelay + D + (contractsSpan - 1) * (postContractRest + D);
   if (totalSteps < requiredHits) return 0.0;
       
     const width = requiredHits + 1;
@@ -1008,20 +1005,15 @@ export class DigitsEngine {
       next.fill(0);
       
       let isSettlement = false;
-      if (isBotStrideMode) {
-        const checkStep = step - initialDelay;
-        if (checkStep > 0) {
-          const cyclePeriod = D + postContractRest;
-          const stepWithinCycle = (checkStep - 1) % cyclePeriod + 1;
-          // Deriv evaluates outcome strictly on the final settlement tick
-          if (stepWithinCycle === D) {
-            isSettlement = true;
-          }
+      const checkStep = step - initialDelay;
+      if (checkStep > 0) {
+        const cyclePeriod = D + postContractRest;
+        const stepWithinCycle = (checkStep - 1) % cyclePeriod + 1;
+        // Deriv evaluates outcome strictly on the final settlement tick of each contract
+        if (stepWithinCycle === D) {
+          isSettlement = true;
         }
-      } else {
-        isSettlement = true;
       }
-
       for (let x = 0; x < 10; x++) {
         const rowOffset = x * 10;
         for (let c = 0; c <= requiredHits; c++) {
@@ -1063,20 +1055,15 @@ export class DigitsEngine {
 
     const initialDelay = entryDelay >= 0 ? entryDelay : 1;
     const postContractRest = botJump >= 0 ? botJump : 0;
-    const isBotStrideMode = postContractRest > 0 || initialDelay > 0;
     const contractsSpan = Math.min(20, Math.max(1, Math.floor(maxContracts)));
-    if (isBotStrideMode && contractsSpan < runLength) return 0.0;
+    if (contractsSpan < runLength) return 0.0;
 
-    const totalSteps = isBotStrideMode
-      ? initialDelay + D + (contractsSpan - 1) * (postContractRest + D)
-      : Math.max(D, contractsSpan);
+    const totalSteps = initialDelay + D + (contractsSpan - 1) * (postContractRest + D);
     if (totalSteps < runLength) return 0.0;
 
-    const initialRun = initialDelay === 0 && startDigit === targetDigit ? 1 : 0;
-    const initialSeen = initialRun >= runLength ? 1 : 0;
     const width = (runLength + 1) * 2;
     bufA.fill(0);
-    bufA[startDigit * width + initialRun * 2 + initialSeen] = 1.0;
+    bufA[startDigit * width + 0] = 1.0;
     let current = bufA;
     let next = bufB;
 
@@ -1084,19 +1071,14 @@ export class DigitsEngine {
       next.fill(0);
 
       let isSettlement = false;
-      if (isBotStrideMode) {
-        const checkStep = step - initialDelay;
-        if (checkStep > 0) {
-          const cyclePeriod = D + postContractRest;
-          const stepWithinCycle = (checkStep - 1) % cyclePeriod + 1;
-          if (stepWithinCycle === D) {
-            isSettlement = true;
-          }
+      const checkStep = step - initialDelay;
+      if (checkStep > 0) {
+        const cyclePeriod = D + postContractRest;
+        const stepWithinCycle = (checkStep - 1) % cyclePeriod + 1;
+        if (stepWithinCycle === D) {
+          isSettlement = true;
         }
-      } else {
-        isSettlement = true;
       }
-
       for (let x = 0; x < 10; x++) {
         const rowOffset = x * 10;
         for (let r = 0; r <= runLength; r++) {
@@ -1743,6 +1725,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const liveEdgePct = input.sessionEdgePct ?? 0;
     const sessionEdgePass = !edgeGateOn || settledCount === 0 || liveEdgePct >= edgeGateMin;
     const lorenzStableOk = !input.navRules?.lorenzStable || !lorenzFlip;
+    const trendGateOn = !!input.navThresholds?.requireTickTrend;
     const ouTargetPct = input.navRules?.barrier ? input.navThresholds?.barrierPct : undefined;
     const parityTargetPct = input.navRules?.parity ? input.navThresholds?.parityPct : undefined;
     const overUnder = this.computeOverUnder(
@@ -1754,6 +1737,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       zRun,
       ouTargetPct,
       parityTargetPct,
+      trendGateOn,
     );
     const lastIsEven = currDigit % 2 === 0;
     let parityTripleRun = 0;
@@ -1763,9 +1747,9 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     }
     const evenTripleOk = lastIsEven && parityTripleRun >= 3 && parityTripleRun <= 6;
     const oddTripleOk = !lastIsEven && parityTripleRun >= 3 && parityTripleRun <= 6;
-    const evenOdd = this.computeParity(currOffset, freshPool, sessionEdgePass && lorenzStableOk, zRun, parityTargetPct, evenTripleOk, oddTripleOk);
+    const evenOdd = this.computeParity(currOffset, freshPool, sessionEdgePass && lorenzStableOk, zRun, parityTargetPct, evenTripleOk, oddTripleOk, trendGateOn);
     const is1sSymbol = input.symbol.startsWith("1HZ");
-    const riseFall = this.computeDirection(sessionEdgePass && lorenzStableOk, !!input.navRules?.lorenzStable, settleStep, D, isNewLiveTick, is1sSymbol);
+    const riseFall = this.computeDirection(sessionEdgePass && lorenzStableOk, !!input.navRules?.lorenzStable, settleStep, D, isNewLiveTick, is1sSymbol, trendGateOn);
     const fmtPrice = input.price > 0 ? input.price.toFixed(input.pip) : "";
     const pingThresholdMs = is1sSymbol ? 350 : 500;
     const actualRtt = input.rttMs ?? Number.POSITIVE_INFINITY;
@@ -1940,23 +1924,24 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       this.prevRuleMetrics.clear();
       for (const [k, v] of this.currRuleMetrics) this.prevRuleMetrics.set(k, v);
     }
-      let allRulesIncreasing = true;
-    for (const h of navRuleHits) {
-      if (!h.enabled || h.slopeDir === "none" || h.metric === undefined) continue;
-      const key = `${targetDigit}:${h.rule}`;
-      const prevVal = this.prevRuleMetrics.get(key);
-      if (prevVal !== undefined) {
-        if (h.slopeDir === "up" && !(h.metric > prevVal + 1e-6)) {
-          allRulesIncreasing = false;
-          h.detail += ` · ↓/flat (prev ${prevVal.toFixed(2)})`;
-        } else if (h.slopeDir === "down" && !(h.metric < prevVal - 1e-6)) {
-          allRulesIncreasing = false;
-          h.detail += ` · ↑/flat (prev ${prevVal.toFixed(2)})`;
+    let allRulesIncreasing = true;
+    if (trendGateOn) {
+      for (const h of navRuleHits) {
+        if (!h.enabled || h.slopeDir === "none" || h.metric === undefined) continue;
+        const key = `${targetDigit}:${h.rule}`;
+        const prevVal = this.prevRuleMetrics.get(key);
+        if (prevVal !== undefined) {
+          if (h.slopeDir === "up" && !(h.metric > prevVal + 1e-6)) {
+            allRulesIncreasing = false;
+            h.detail += ` · ↓/flat (prev ${prevVal.toFixed(2)})`;
+          } else if (h.slopeDir === "down" && !(h.metric < prevVal - 1e-6)) {
+            allRulesIncreasing = false;
+            h.detail += ` · ↑/flat (prev ${prevVal.toFixed(2)})`;
+          }
         }
       }
     }
-    const differsStrictlyFalling = prevLanding < 0 || currLanding < prevLanding - 1e-6;
-    
+    const differsStrictlyFalling = !trendGateOn || prevLanding < 0 || currLanding < prevLanding - 1e-6;  
     if (!pingOk) {
       alertDecision = "HOLD / UNSAFE LATENCY";
     } else if (market === "matches") {
@@ -2109,6 +2094,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     _runsZScore: number = 0,
     ouTargetPct?: number,
     parityTargetPct?: number,
+    requireTickTrend: boolean = false,
   ): OverUnderBlock {
     const N = Math.min(this.count, this.bufferSize);
     let rawOver = 0.0;
@@ -2206,8 +2192,8 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       underOddDigits === underEvenDigits ||
       (underEvenDigits > underOddDigits ? pEvenHorizon >= reqParity : pOddHorizon >= reqParity);
 
-    const overRising = this.prevPOver < 0 || pOver > this.prevPOver + 1e-6;
-    const underRising = this.prevPUnder < 0 || pUnder > this.prevPUnder + 1e-6;
+    const overRising = !requireTickTrend || this.prevPOver < 0 || pOver > this.prevPOver + 1e-6;
+    const underRising = !requireTickTrend || this.prevPUnder < 0 || pUnder > this.prevPUnder + 1e-6;
 
     const overSafe =
       sessionEdgePass &&
@@ -2296,6 +2282,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     parityTargetPct?: number,
     evenTripleOk: boolean = false,
     oddTripleOk: boolean = false,
+    requireTickTrend: boolean = false,
   ): ParityBlock {
     const N = Math.min(this.count, this.bufferSize);
     let rawEven = 0.0;
@@ -2360,8 +2347,8 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
 
     // Strict tick-over-tick rising slope gate:
     // Only triggers when the predicted parity side's percentage is actively increasing on this tick
-    const evenRising = this.prevPEven < 0 || pEven > this.prevPEven + 1e-6;
-    const oddRising = this.prevPOdd < 0 || pOdd > this.prevPOdd + 1e-6;
+    const evenRising = !requireTickTrend || this.prevPEven < 0 || pEven > this.prevPEven + 1e-6;
+    const oddRising = !requireTickTrend || this.prevPOdd < 0 || pOdd > this.prevPOdd + 1e-6;
     const evenSafe =
       sessionEdgePass &&
       pairClusteringActive &&
@@ -2412,13 +2399,14 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
    *  ΔS = S_t − S_{t−1} — fully separated from digit modulo arithmetic.
    *  Tracks baseline vs micro-window up/down fractions (momentum), current
    *  directional run length, and dedicated ΔS Lorenz phase-space stability. */
-    private computeDirection(
+   private computeDirection(
     gatesPass: boolean = true,
     lorenzFilterOn: boolean = false,
     settleStep: number = 2,
     duration: number = 1,
     advanceLorenz: boolean = true,
     is1sSymbol: boolean = true,
+    requireTickTrend: boolean = false,
   ): DirectionBlock {
     const avail = Math.min(this.deltaCount, this.bufferSize, 5000);
     const flat: DirectionBlock = {
@@ -2610,9 +2598,8 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const minMomentum = clamp(0.08 / Math.sqrt(activePulse), 0.008, 0.03);
     const maxMomentum = clamp(1.45 / Math.sqrt(activePulse), 0.08, 0.35);
 
-    const riseRising = this.prevPRise < 0 || pRise > this.prevPRise + 1e-6;
-    const fallRising = this.prevPFall < 0 || pFall > this.prevPFall + 1e-6;
-
+    const riseRising = !requireTickTrend || this.prevPRise < 0 || pRise > this.prevPRise + 1e-6;
+    const fallRising = !requireTickTrend || this.prevPFall < 0 || pFall > this.prevPFall + 1e-6;
     const lorenzRiseOk = !lorenzFilterOn || (!priceWingFlip && priceWingRight);
     const lorenzFallOk = !lorenzFilterOn || (!priceWingFlip && !priceWingRight);
 
