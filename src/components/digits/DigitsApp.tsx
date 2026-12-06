@@ -1210,6 +1210,10 @@ export default function DigitsApp() {
           barrier={cfg.barrier}
           deadZonePct={cfg.navThresholds.deadZoneThresholdPct ?? 10}
           hurstMinEdge={cfg.navThresholds.hurstMinEdge ?? 0.05}
+          requireTickTrend={!!cfg.navThresholds.requireTickTrend}
+          onToggleTickTrend={(next) =>
+            setPartial({ navThresholds: { ...cfg.navThresholds, requireTickTrend: next } })
+          }
         />
         <details className="md:col-span-2 rounded-md border border-border bg-card px-3 py-2">
           <summary className="cursor-pointer list-none font-mono text-[11px] font-semibold uppercase tracking-wider text-cyan">
