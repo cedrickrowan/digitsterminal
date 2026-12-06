@@ -1587,13 +1587,10 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       if (diff > ksDrift) ksDrift = diff;
     }
 
-    // 6. AMI with Miller-Madow Bias Correction — dynamically aligned to your exact
+     // 6. AMI with Miller-Madow Bias Correction — dynamically aligned to your exact
     //    contract settlement ticks (T + EntryDelay + Duration + c * (BotJump + Duration))
-    const activeMarket = input.market ?? "matches";
-    const contractCountForAmi =
-      activeMarket === "matches"
-        ? Math.min(20, Math.max(1, Math.floor(input.navThresholds?.maxContracts ?? 5)))
-        : 1;
+    //    across ALL markets using your Max Contracts input field.
+    const contractCountForAmi = Math.min(20, Math.max(1, Math.floor(input.navThresholds?.maxContracts ?? 5)));
     const maxAllowedLag = Math.max(1, N - 20);
     const amiLags: number[] = [];
     for (let c = 0; c < contractCountForAmi; c++) {
@@ -1916,8 +1913,12 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       marketEdge = trueLandingProb - 0.10; // Edge over the 10% uniform random floor
       marketScore = Math.max(0, marketEdge);
     }
-    const marketMultiContractProb =
-    market === "matches" ? digitMetrics[targetDigit].atLeastOneHitProb : marketRecProb;
+      const marketMultiContractProb =
+      market === "matches"
+        ? digitMetrics[targetDigit].atLeastOneHitProb
+        : totalContracts <= 1
+          ? marketRecProb
+          : 1 - Math.pow(Math.max(0, Math.min(1, 1 - marketRecProb)), totalContracts);
 
         // 9. Alert decision — dual ping gates + market-aware probability floors.
     let alertDecision: EngineResult["alertDecision"] = "HOLD / NO SIGNAL";
