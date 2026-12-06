@@ -1971,7 +1971,10 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       const differsColdGapMin = checkedRules.freshness ? 0 : (input.navThresholds?.differsColdGapMin ?? 5);
       const targetColdGap = N - 1 - (this.buffer.lastIndexOf(targetDigit));
 
-      // Active cluster burst guard: block Differs if target digit appeared >= 2 times in the last 5 ticks
+            // Configurable 5-tick cluster burst guard (default max 1 hit in last 5 ticks; set to 5 to disable)
+      const maxBurst5 = Number.isFinite(input.navThresholds?.differsMaxBurst5)
+        ? Math.max(0, Math.min(5, Math.floor(input.navThresholds!.differsMaxBurst5!)))
+        : 1;
       let burstCount5 = 0;
       const burstStart = Math.max(0, N - 5);
       for (let i = burstStart; i < N; i++) {
@@ -1983,7 +1986,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
         currLanding <= differsCeiling &&
         futureTicksClear &&
         targetColdGap >= differsColdGapMin &&
-        burstCount5 < 2 &&
+        burstCount5 <= maxBurst5 &&
         differsStrictlyFalling;
       const combinedDiffersReady =
         differsMathReady &&
