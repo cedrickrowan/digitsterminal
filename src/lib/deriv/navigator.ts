@@ -1994,13 +1994,51 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       marketEdge = trueLandingProb - 0.10; // Edge over the 10% uniform random floor
       marketScore = Math.max(0, marketEdge);
     }
-      const marketMultiContractProb =
-      market === "matches"
-        ? digitMetrics[targetDigit].atLeastOneHitProb
-        : totalContracts <= 1
-          ? marketRecProb
-          : 1 - Math.pow(Math.max(0, Math.min(1, 1 - marketRecProb)), totalContracts);
-
+   let marketMultiContractProb = marketRecProb;
+    if (market === "matches") {
+      marketMultiContractProb = digitMetrics[targetDigit].atLeastOneHitProb;
+    } else if (totalContracts > 1) {
+      if (market === "differs") {
+        let missProd = 1.0;
+        for (const cp of contractProbs) {
+          const pWin = Math.max(0, Math.min(1, 1 - cp.prob));
+          missProd *= 1 - pWin;
+        }
+        marketMultiContractProb = 1 - missProd;
+      } else if (market === "evenodd" && evenOdd && evenOdd.rec !== "HOLD") {
+        const wantEven = evenOdd.rec === "EVEN";
+        let missProd = 1.0;
+        const TStep = new Float64Array(100);
+        for (let c = 0; c < totalContracts; c++) {
+          const cStep = settleStep + c * (botJump + D);
+          if (c === 0) TStep.set(this.TSettle);
+          else this.matPower10x10(this.T1, cStep, TStep);
+          let pSide = 0.0;
+          for (let d = 0; d < 10; d++) {
+            if ((d % 2 === 0) === wantEven) pSide += TStep[currOffset + d];
+          }
+          missProd *= 1 - Math.max(0, Math.min(1, pSide));
+        }
+        marketMultiContractProb = 1 - missProd;
+      } else if (market === "overunder" && overUnder && overUnder.rec !== "HOLD") {
+        const wantOver = overUnder.rec === "OVER";
+        let missProd = 1.0;
+        const TStep = new Float64Array(100);
+        for (let c = 0; c < totalContracts; c++) {
+          const cStep = settleStep + c * (botJump + D);
+          if (c === 0) TStep.set(this.TSettle);
+          else this.matPower10x10(this.T1, cStep, TStep);
+          let pSide = 0.0;
+          for (let d = 0; d < 10; d++) {
+            if (wantOver ? d > barrier : d < barrier) pSide += TStep[currOffset + d];
+          }
+          missProd *= 1 - Math.max(0, Math.min(1, pSide));
+        }
+        marketMultiContractProb = 1 - missProd;
+      } else {
+        marketMultiContractProb = 1 - Math.pow(Math.max(0, Math.min(1, 1 - marketRecProb)), totalContracts);
+      }
+    }
         // 9. Alert decision — dual ping gates + market-aware probability floors.
     let alertDecision: EngineResult["alertDecision"] = "HOLD / NO SIGNAL";
 
