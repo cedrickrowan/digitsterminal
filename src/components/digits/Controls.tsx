@@ -316,7 +316,7 @@ const MARKETS: { key: Market; label: string }[] = [
      {cfg.market === "differs" && (
   <div className="border-t border-border pt-2">
     <div className="mb-1 text-[10px] uppercase tracking-widest text-cyan">Differs Strategy Controls</div>
-    <div className="grid grid-cols-2 gap-2">
+    <div className="grid grid-cols-3 gap-2">
       <label className="flex flex-col gap-1">
         <span className="text-muted-foreground">Landing Ceiling % (&lt;)</span>
         <input
@@ -333,7 +333,7 @@ const MARKETS: { key: Market; label: string }[] = [
         <span className="text-muted-foreground">Min Cold Gap (ticks)</span>
         <input
           type="number"
-          min={1}
+          min={0}
           max={50}
           step={1}
           className="rounded border border-input bg-background px-2 py-1.5 font-mono"
@@ -341,9 +341,22 @@ const MARKETS: { key: Market; label: string }[] = [
           onChange={(e) => setNavThreshold("differsColdGapMin", Number(e.target.value))}
         />
       </label>
+      <label className="flex flex-col gap-1">
+        <span className="text-muted-foreground">Max Hits / 5 Ticks</span>
+        <input
+          type="number"
+          min={0}
+          max={5}
+          step={1}
+          className="rounded border border-input bg-background px-2 py-1.5 font-mono"
+          value={cfg.navThresholds.differsMaxBurst5 ?? 1}
+          onChange={(e) => setNavThreshold("differsMaxBurst5", Number(e.target.value))}
+        />
+      </label>
     </div>
   </div>
 )}
+
             {cfg.market === "overunder" && (
         <div className="border-t border-border pt-2">
           <div className="mb-1 text-[10px] uppercase tracking-widest text-cyan">Over / Under Risk Controls</div>
