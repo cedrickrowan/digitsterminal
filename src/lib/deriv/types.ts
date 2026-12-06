@@ -72,6 +72,7 @@ export interface NavThresholds {
   maxContracts?: number;
   edgeGateEnabled?: boolean;
   edgeGateMinPct?: number;
+  requireTickTrend?: boolean;
 }
 
 export interface AppConfig {
@@ -200,6 +201,7 @@ export const DEFAULT_CONFIG: AppConfig = {
     maxContracts: 5,
     edgeGateEnabled: false,
     edgeGateMinPct: 0,
+    requireTickTrend: false,
   },
 };
 // Verified live against Deriv (app_id 1089). 1HZ200V / 1HZ300V are not offered.
