@@ -1127,24 +1127,82 @@ export class DigitsEngine {
     return Math.min(1.0, Math.max(0.0, result));
   }
 
-    /** AMI between X_t and X_{t+k} with Miller-Madow bias correction (bits). */
-  private amiAtLag(k: number): number {
+   /** Market-aware AMI between state X_t and X_{t+k} with exact Miller-Madow
+   *  bias correction (bits) scaled to the active market's symbol cardinality R:
+   *  - matches / differs: 10 digits (0..9), R = 10
+   *  - evenodd: 2 parity states (0=even, 1=odd), R = 2
+   *  - overunder: barrier zones (0=under, 1=tie, 2=over), R = 2 or 3
+   *  - risefall: price-delta signs ΔS (0=down, 1=up), R = 2 */
+  private amiAtLag(k: number, market: Market = "matches", barrier: number = 4): number {
+    if (market === "risefall") {
+      const avail = Math.min(this.deltaCount, this.bufferSize, 5000);
+      const nPairs = avail - k;
+      if (nPairs < 20) return 0;
+      const startIdx = this.deltaCount - avail;
+      this.pairCounts.fill(0);
+      this.margX.fill(0);
+      this.margY.fill(0);
+      let validPairs = 0;
+      for (let i = 0; i < nPairs; i++) {
+        const dx = this.deltas[(startIdx + i) % 5000];
+        const dy = this.deltas[(startIdx + i + k) % 5000];
+        if (dx === 0 || dy === 0) continue;
+        const x = dx > 0 ? 1 : 0;
+        const y = dy > 0 ? 1 : 0;
+        this.pairCounts[x * 10 + y]++;
+        this.margX[x]++;
+        this.margY[y]++;
+        validPairs++;
+      }
+      if (validPairs < 20) return 0;
+      let ami = 0.0;
+      for (let x = 0; x < 2; x++) {
+        for (let y = 0; y < 2; y++) {
+          const c = this.pairCounts[x * 10 + y];
+          if (c > 0) {
+            const pxy = c / validPairs;
+            const px = this.margX[x] / validPairs;
+            const py = this.margY[y] / validPairs;
+            ami += pxy * Math.log2(pxy / (px * py));
+          }
+        }
+      }
+      const mmCorrection = 1.0 / (2.0 * validPairs * Math.LN2);
+      return Math.max(0.0, ami - mmCorrection);
+    }
+
     const N = Math.min(this.count, this.bufferSize);
     const nPairs = N - k;
     if (nPairs < 20) return 0;
     this.pairCounts.fill(0);
     this.margX.fill(0);
     this.margY.fill(0);
+
+    const b = clamp(Math.round(barrier), 0, 9);
+    const mapDigit = (d: number): number => {
+      if (market === "evenodd") return d % 2 === 0 ? 0 : 1;
+      if (market === "overunder") return d < b ? 0 : d === b ? 1 : 2;
+      return d;
+    };
+
     for (let i = 0; i < nPairs; i++) {
-      const x = this.buffer[i];
-      const y = this.buffer[i + k];
+      const x = mapDigit(this.buffer[i]);
+      const y = mapDigit(this.buffer[i + k]);
       this.pairCounts[x * 10 + y]++;
       this.margX[x]++;
       this.margY[y]++;
     }
+
+    const states = market === "evenodd" ? 2 : market === "overunder" ? 3 : 10;
+    let activeStates = 0;
+    for (let s = 0; s < states; s++) {
+      if (this.margX[s] > 0 || this.margY[s] > 0) activeStates++;
+    }
+    const R = Math.max(2, activeStates);
+
     let ami = 0.0;
-    for (let x = 0; x < 10; x++) {
-      for (let y = 0; y < 10; y++) {
+    for (let x = 0; x < states; x++) {
+      for (let y = 0; y < states; y++) {
         const c = this.pairCounts[x * 10 + y];
         if (c > 0) {
           const pxy = c / nPairs;
@@ -1154,8 +1212,7 @@ export class DigitsEngine {
         }
       }
     }
-    // Miller-Madow bias correction: (R-1)^2 / (2N ln2) with R = 10 symbols.
-    const mmCorrection = 81.0 / (2.0 * nPairs * Math.LN2);
+    const mmCorrection = ((R - 1) * (R - 1)) / (2.0 * nPairs * Math.LN2);
     return Math.max(0.0, ami - mmCorrection);
   }
 
@@ -1587,19 +1644,25 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       if (diff > ksDrift) ksDrift = diff;
     }
 
-     // 6. AMI with Miller-Madow Bias Correction — dynamically aligned to your exact
-    //    contract settlement ticks (T + EntryDelay + Duration + c * (BotJump + Duration))
-    //    across ALL markets using your Max Contracts input field.
+    // 6. Market-Aware AMI with Miller-Madow Bias Correction — dynamically aligned
+    //    to your exact contract settlement ticks (T + EntryDelay + Duration + c * (BotJump + Duration))
+    //    and active market symbol space across ALL markets using your Max Contracts input field.
+    const activeMarket = input.market ?? "matches";
+    const activeBarrier = clamp(Math.round(input.barrier ?? 4), 0, 9);
     const contractCountForAmi = Math.min(20, Math.max(1, Math.floor(input.navThresholds?.maxContracts ?? 5)));
     const maxAllowedLag = Math.max(1, N - 20);
     const amiLags: number[] = [];
     for (let c = 0; c < contractCountForAmi; c++) {
       const k = settleStep + c * (botJump + D);
       if (k > maxAllowedLag) break;
-      amiLags.push(this.amiAtLag(k));
+      amiLags.push(this.amiAtLag(k, activeMarket, activeBarrier));
     }
-    const amiBits = amiLags.length > 0 ? amiLags[0] : (settleStep <= maxAllowedLag ? this.amiAtLag(settleStep) : 0);
-
+    const amiBits =
+      amiLags.length > 0
+        ? amiLags[0]
+        : settleStep <= maxAllowedLag
+          ? this.amiAtLag(settleStep, activeMarket, activeBarrier)
+          : 0;
     // 6b. LZW compression ratio (blueprint §6.5)
     const lzw = this.lzwRatio();
     const hurstH = this.computeHurst();
