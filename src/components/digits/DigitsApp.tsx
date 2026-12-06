@@ -131,6 +131,7 @@ export default function DigitsApp() {
   const lastArrivalRef = useRef<number>(0);
   const lastEpochRef = useRef<number>(0);
   const totalTicksRef = useRef(0);
+  const sessionStartTickRef = useRef(0);
   const lastPriceRef = useRef(0);
   const pingMedianRef = useRef<number[]>([]);
   const confRef = useRef(0);
@@ -538,6 +539,7 @@ export default function DigitsApp() {
     lastArrivalRef.current = 0;
     lastEpochRef.current = 0;
     totalTicksRef.current = 0;
+    sessionStartTickRef.current = 0;
     lastPriceRef.current = 0;
     confRef.current = 0;
     pendingTicksRef.current = [];
@@ -651,7 +653,9 @@ export default function DigitsApp() {
         for (const price of cleanPrices.slice(-MAX_BUFFER)) navigatorPriceRef.current!.push(price);
         // Keep totalTicksRef monotonic on reconnect/resync so open simulated entries
         // never have their target settlement tick stranded above the counter.
+        const wasZero = totalTicksRef.current === 0;
         totalTicksRef.current = Math.max(totalTicksRef.current, ring.length);
+        if (wasZero) sessionStartTickRef.current = totalTicksRef.current;
         lastPriceRef.current = last;
         setLastPrice(last);
         // Reseed the worker's ring buffer to match the trimmed history.
@@ -1292,8 +1296,19 @@ export default function DigitsApp() {
             });
           }} 
           /> 
-        <SignalsLog signals={signals} />
-        <SessionScorecard signals={signals} />
+       <SignalsLog signals={signals} />
+        <SessionScorecard
+          signals={signals}
+          cfg={cfg}
+          sessionTicks={Math.max(0, totalTicksRef.current - sessionStartTickRef.current)}
+          onResetSession={() => {
+            sessionStartTickRef.current = totalTicksRef.current;
+            setSignals([]);
+            pendingSimRef.current = [];
+            setOpenEntry(null);
+            setMatched(false);
+          }}
+        />
         <EngineLog
           entries={engineLog}
           coreSpeedMs={engineReport?.coreSpeedMs ?? 0}
