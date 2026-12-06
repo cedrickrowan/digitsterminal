@@ -65,6 +65,7 @@ export interface NavThresholds {
   markovDPct: number;
   differsProbabilityCeilingPct: number;
   differsColdGapMin: number;
+  differsMaxBurst5?: number;
   hurstMinEdge: number;
   deadZoneThresholdPct?: number;
   botJumpTicks?: number;
@@ -195,6 +196,7 @@ export const DEFAULT_CONFIG: AppConfig = {
     markovDPct: 12,
     differsProbabilityCeilingPct: 12,
     differsColdGapMin: 5,
+    differsMaxBurst5: 1,
     hurstMinEdge: 0.05,
     botJumpTicks: 3,
     entryDelayTicks: 1,
