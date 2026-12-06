@@ -1127,11 +1127,11 @@ export class DigitsEngine {
     return Math.min(1.0, Math.max(0.0, result));
   }
 
-  /** AMI between X_t and X_{t+k} with Miller-Madow bias correction (bits). */
+    /** AMI between X_t and X_{t+k} with Miller-Madow bias correction (bits). */
   private amiAtLag(k: number): number {
     const N = Math.min(this.count, this.bufferSize);
     const nPairs = N - k;
-    if (nPairs <= 20) return 0;
+    if (nPairs < 20) return 0;
     this.pairCounts.fill(0);
     this.margX.fill(0);
     this.margY.fill(0);
@@ -1587,12 +1587,21 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       if (diff > ksDrift) ksDrift = diff;
     }
 
-    // 6. AMI with Miller-Madow Bias Correction
-    //    lag-D value (draft semantics) + full lag sweep k = 1..7 (blueprint §6.4)
+    // 6. AMI with Miller-Madow Bias Correction — dynamically aligned to your exact
+    //    contract settlement ticks (T + EntryDelay + Duration + c * (BotJump + Duration))
+    const activeMarket = input.market ?? "matches";
+    const contractCountForAmi =
+      activeMarket === "matches"
+        ? Math.min(20, Math.max(1, Math.floor(input.navThresholds?.maxContracts ?? 5)))
+        : 1;
+    const maxAllowedLag = Math.max(1, N - 20);
     const amiLags: number[] = [];
-    const maxLag = Math.min(7, N - 21);
-    for (let k = 1; k <= maxLag; k++) amiLags.push(this.amiAtLag(k));
-    const amiBits = D <= maxLag && maxLag > 0 ? amiLags[D - 1] : maxLag > 0 ? this.amiAtLag(Math.min(D, maxLag)) : 0;
+    for (let c = 0; c < contractCountForAmi; c++) {
+      const k = settleStep + c * (botJump + D);
+      if (k > maxAllowedLag) break;
+      amiLags.push(this.amiAtLag(k));
+    }
+    const amiBits = amiLags.length > 0 ? amiLags[0] : (settleStep <= maxAllowedLag ? this.amiAtLag(settleStep) : 0);
 
     // 6b. LZW compression ratio (blueprint §6.5)
     const lzw = this.lzwRatio();
