@@ -70,6 +70,7 @@ const thr: NavThresholds = {
   differsProbabilityCeilingPct: 12,
   differsColdGapMin: 5,
   hurstMinEdge: 0.05,
+  requireTickTrend: false,
 };
 
 function run(target: number, rules: NavRuleToggles, thresholds = thr, symbol = "R_100", rtt = 100): EngineResult {
@@ -135,6 +136,22 @@ const rPlainOk = run(0, { ...allOff, multiHit: true }, { ...thr, multiHitPct: Ma
 check("plain index: 400ms RTT passes the 500ms gate", rPlainOk.pingThresholdMs === 500 && rPlainOk.latencyGatePassed && rPlainOk.alertDecision === "READY / MANUAL ALERT");
 const rNoRtt = run(0, { ...allOff, multiHit: true }, thr, "R_100", NaN);
 check("missing RTT fails closed", !rNoRtt.latencyGatePassed && rNoRtt.alertDecision === "HOLD / UNSAFE LATENCY");
+
+// Delay=0, Jump=0, Duration=5, Max Contracts=5 settles at T+5,10,15,20,25 (not T+1..5).
+const rDur5ZeroDelay = run(
+  0,
+  { ...allOff, multiHit: true },
+  { ...thr, entryDelayTicks: 0, botJumpTicks: 0, maxContracts: 5, multiHitPct: 0 },
+);
+const rDur5Single = run(
+  0,
+  { ...allOff, multiHit: true },
+  { ...thr, entryDelayTicks: 0, botJumpTicks: 0, maxContracts: 1, multiHitPct: 0 },
+);
+check(
+  "Delay=0, Jump=0, Duration>1: multi-contract atLeastOneHitProb strictly exceeds single-contract landingProb",
+  rDur5ZeroDelay.digits[0].atLeastOneHitProb > rDur5Single.digits[0].landingProb,
+);
 
 if (failures > 0) {
   console.error(`${failures} check(s) FAILED`);
