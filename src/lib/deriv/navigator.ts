@@ -78,6 +78,8 @@ export interface DigitMetrics {
 
 // ---------- Market-specific horizon blocks (v3) ----------
 
+export type TickTrendDir = "up" | "down" | "flat";
+
 export interface OverUnderBlock {
   barrier: number;
   pOver: number; // Σ_{d>barrier} [M^D]_{s0,d}
@@ -88,6 +90,8 @@ export interface OverUnderBlock {
   deadZone: boolean; // barrier tie probability >= 10% → signal blocked
   momentumOver: number; // micro-window over-frequency − baseline (ΔP)
   momentumUnder: number;
+  overTrend: TickTrendDir;
+  underTrend: TickTrendDir;
   rec: "OVER" | "UNDER" | "HOLD";
   prob: number; // horizon probability of the recommended side
   velocity: number; // momentum (ΔP) of the recommended side
@@ -99,6 +103,8 @@ export interface ParityBlock {
   baselineEven: number; // full-buffer even frequency
   momentumEven: number; // micro-window even fraction − baseline (ΔP)
   momentumOdd: number;
+  evenTrend: TickTrendDir;
+  oddTrend: TickTrendDir;
   rec: "EVEN" | "ODD" | "HOLD";
   prob: number;
   velocity: number;
@@ -110,6 +116,8 @@ export interface DirectionBlock {
   baselineUp: number; // full-buffer up-fraction of price deltas
   momentumRise: number; // micro-window up fraction − baseline (ΔP)
   momentumFall: number;
+  riseTrend: TickTrendDir;
+  fallTrend: TickTrendDir;
   runLength: number; // current consecutive same-direction price run
   runDir: "UP" | "DOWN" | "FLAT";
   rec: "RISE" | "FALL" | "HOLD";
@@ -263,6 +271,8 @@ export interface NavRuleHit {
   metric?: number;
   /** "up" = must strictly increase; "down" = must strictly decrease; "none" = binary gate. */
   slopeDir?: "up" | "down" | "none";
+  /** Live tick-over-tick direction computed every tick regardless of whether trend gating is ON or OFF. */
+  trendDir?: TickTrendDir;
 }
 
 const pctOf = (x: number) => `${(x * 100).toFixed(2)}%`;
@@ -1925,19 +1935,23 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       for (const [k, v] of this.currRuleMetrics) this.prevRuleMetrics.set(k, v);
     }
     let allRulesIncreasing = true;
-    if (trendGateOn) {
-      for (const h of navRuleHits) {
-        if (!h.enabled || h.slopeDir === "none" || h.metric === undefined) continue;
-        const key = `${targetDigit}:${h.rule}`;
-        const prevVal = this.prevRuleMetrics.get(key);
-        if (prevVal !== undefined) {
-          if (h.slopeDir === "up" && !(h.metric > prevVal + 1e-6)) {
-            allRulesIncreasing = false;
-            h.detail += ` · ↓/flat (prev ${prevVal.toFixed(2)})`;
-          } else if (h.slopeDir === "down" && !(h.metric < prevVal - 1e-6)) {
-            allRulesIncreasing = false;
-            h.detail += ` · ↑/flat (prev ${prevVal.toFixed(2)})`;
-          }
+    for (const h of navRuleHits) {
+      if (h.slopeDir === "none" || h.metric === undefined) continue;
+      const key = `${targetDigit}:${h.rule}`;
+      const prevVal = this.prevRuleMetrics.get(key);
+      if (prevVal === undefined) {
+        h.trendDir = "flat";
+        continue;
+      }
+      const delta = h.metric - prevVal;
+      h.trendDir = delta > 1e-6 ? "up" : delta < -1e-6 ? "down" : "flat";
+      if (trendGateOn && h.enabled) {
+        if (h.slopeDir === "up" && h.trendDir !== "up") {
+          allRulesIncreasing = false;
+          h.detail += ` · ↓/flat (prev ${prevVal.toFixed(2)})`;
+        } else if (h.slopeDir === "down" && h.trendDir !== "down") {
+          allRulesIncreasing = false;
+          h.detail += ` · ↑/flat (prev ${prevVal.toFixed(2)})`;
         }
       }
     }
@@ -2192,8 +2206,12 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       underOddDigits === underEvenDigits ||
       (underEvenDigits > underOddDigits ? pEvenHorizon >= reqParity : pOddHorizon >= reqParity);
 
-    const overRising = !requireTickTrend || this.prevPOver < 0 || pOver > this.prevPOver + 1e-6;
-    const underRising = !requireTickTrend || this.prevPUnder < 0 || pUnder > this.prevPUnder + 1e-6;
+    const overTrend: TickTrendDir =
+      this.prevPOver < 0 ? "flat" : pOver > this.prevPOver + 1e-6 ? "up" : pOver < this.prevPOver - 1e-6 ? "down" : "flat";
+    const underTrend: TickTrendDir =
+      this.prevPUnder < 0 ? "flat" : pUnder > this.prevPUnder + 1e-6 ? "up" : pUnder < this.prevPUnder - 1e-6 ? "down" : "flat";
+    const overRising = !requireTickTrend || this.prevPOver < 0 || overTrend === "up";
+    const underRising = !requireTickTrend || this.prevPUnder < 0 || underTrend === "up";
 
     const overSafe =
       sessionEdgePass &&
@@ -2253,7 +2271,6 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
         velocity = momentumUnder;
       }
     }
-
     return {
       barrier,
       pOver,
@@ -2264,11 +2281,12 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       deadZone,
       momentumOver,
       momentumUnder,
+      overTrend,
+      underTrend,
       rec,
       prob,
       velocity,
     };
-  }
 
     /** Even/Odd horizon engine (v3): P(Even) = Σ_{even d} [M^D]_{s0,d} via
    *  matrix exponentiation, corroborated by Wald–Wolfowitz pair/run clustering
@@ -2347,8 +2365,12 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
 
     // Strict tick-over-tick rising slope gate:
     // Only triggers when the predicted parity side's percentage is actively increasing on this tick
-    const evenRising = !requireTickTrend || this.prevPEven < 0 || pEven > this.prevPEven + 1e-6;
-    const oddRising = !requireTickTrend || this.prevPOdd < 0 || pOdd > this.prevPOdd + 1e-6;
+    const evenTrend: TickTrendDir =
+      this.prevPEven < 0 ? "flat" : pEven > this.prevPEven + 1e-6 ? "up" : pEven < this.prevPEven - 1e-6 ? "down" : "flat";
+    const oddTrend: TickTrendDir =
+      this.prevPOdd < 0 ? "flat" : pOdd > this.prevPOdd + 1e-6 ? "up" : pOdd < this.prevPOdd - 1e-6 ? "down" : "flat";
+    const evenRising = !requireTickTrend || this.prevPEven < 0 || evenTrend === "up";
+    const oddRising = !requireTickTrend || this.prevPOdd < 0 || oddTrend === "up";
     const evenSafe =
       sessionEdgePass &&
       pairClusteringActive &&
@@ -2392,8 +2414,8 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       }
     }
 
-    return { pEven, pOdd, baselineEven, momentumEven, momentumOdd, rec, prob, velocity };
-  }
+   return { pEven, pOdd, baselineEven, momentumEven, momentumOdd, evenTrend, oddTrend, rec, prob, velocity };
+   }
 
     /** Rise/Fall direction engine (v3): pure price-increment analysis —
    *  ΔS = S_t − S_{t−1} — fully separated from digit modulo arithmetic.
@@ -2598,8 +2620,13 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const minMomentum = clamp(0.08 / Math.sqrt(activePulse), 0.008, 0.03);
     const maxMomentum = clamp(1.45 / Math.sqrt(activePulse), 0.08, 0.35);
 
-    const riseRising = !requireTickTrend || this.prevPRise < 0 || pRise > this.prevPRise + 1e-6;
-    const fallRising = !requireTickTrend || this.prevPFall < 0 || pFall > this.prevPFall + 1e-6;
+    const riseTrend: TickTrendDir =
+      this.prevPRise < 0 ? "flat" : pRise > this.prevPRise + 1e-6 ? "up" : pRise < this.prevPRise - 1e-6 ? "down" : "flat";
+    const fallTrend: TickTrendDir =
+      this.prevPFall < 0 ? "flat" : pFall > this.prevPFall + 1e-6 ? "up" : pFall < this.prevPFall - 1e-6 ? "down" : "flat";
+    const riseRising = !requireTickTrend || this.prevPRise < 0 || riseTrend === "up";
+    const fallRising = !requireTickTrend || this.prevPFall < 0 || fallTrend === "up";
+
     const lorenzRiseOk = !lorenzFilterOn || (!priceWingFlip && priceWingRight);
     const lorenzFallOk = !lorenzFilterOn || (!priceWingFlip && !priceWingRight);
 
