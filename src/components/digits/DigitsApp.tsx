@@ -142,6 +142,7 @@ export default function DigitsApp() {
     id: number;
     entryTick: number;
     entryLocked: boolean;
+    duration: number;
     checkTicks: number[];
     predicted: number;
     entryPrice: number;
@@ -408,9 +409,7 @@ export default function DigitsApp() {
               : undefined;
             const entryDelay = Math.max(0, Number(currentCfg.navThresholds?.entryDelayTicks ?? 1));
             const botJump = Math.max(0, Number(currentCfg.navThresholds?.botJumpTicks ?? 3));
-            const maxRuns = currentCfg.market === "matches"
-              ? Math.min(20, Math.max(1, Math.floor(Number(currentCfg.navThresholds?.maxContracts ?? 5))))
-              : 1;
+            const maxRuns = Math.min(20, Math.max(1, Math.floor(Number(currentCfg.navThresholds?.maxContracts ?? 5))));
             const dur = Math.max(1, currentCfg.duration);
             const entryTick = totalTicksRef.current + entryDelay;
             const firstSettle = entryTick + dur;
@@ -422,6 +421,7 @@ export default function DigitsApp() {
               id: sigId,
               entryTick,
               entryLocked: entryDelay === 0,
+              duration: dur,
               checkTicks,
               predicted: nav!.navTargetDigit,
               entryPrice,
@@ -436,13 +436,11 @@ export default function DigitsApp() {
               {
                 id: sigId,
                 ts: Date.now(),
-                reason: `${currentCfg.mode.toUpperCase()} · ${nav!.marketAction || currentCfg.market} · edge ${(nav!.marketEdge * 100).toFixed(1)}%`,
+                reason: `${currentCfg.mode.toUpperCase()} · ${nav!.marketAction || currentCfg.market} (${maxRuns}C) · edge ${(nav!.marketEdge * 100).toFixed(1)}%`,
                 predicted: nav!.navTargetDigit,
                 market: currentCfg.market,
                 side: nav!.marketAction || side,
-                expected: currentCfg.market === "matches"
-                  ? (nav!.marketMultiContractProb ?? nav!.marketRecProb)
-                  : nav!.marketRecProb,
+                expected: nav!.marketMultiContractProb ?? nav!.marketRecProb,
                 mode: currentCfg.mode,
                 pip: clientRef.current?.getPipSize() ?? decimalsForSymbol(currentCfg.symbol),
                 entryPrice,
@@ -588,7 +586,7 @@ export default function DigitsApp() {
           hit = tickDigit === p.predicted;
         }
 
-        const restTicks = p.checkTicks.slice(1);
+       const restTicks = p.checkTicks.slice(1);
         if (hit) {
           resolved.push({ id: p.id, result: "win", digit: tickDigit, exitPrice: tickPrice, exitTick: tickIdx });
           setMatched(true);
@@ -597,7 +595,14 @@ export default function DigitsApp() {
           resolved.push({ id: p.id, result: "loss", digit: tickDigit, exitPrice: tickPrice, exitTick: tickIdx });
           setOpenEntry(null);
         } else {
-          remaining.push({ ...p, checkTicks: restTicks });
+          const nextEntryTick = restTicks[0] - p.duration;
+          remaining.push({
+            ...p,
+            entryTick: nextEntryTick,
+            entryLocked: tickIdx >= nextEntryTick,
+            entryPrice: tickIdx >= nextEntryTick ? tickPrice : p.entryPrice,
+            checkTicks: restTicks,
+          });
         }
       } else {
         remaining.push(p);
