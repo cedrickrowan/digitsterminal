@@ -1831,7 +1831,20 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     }
     const evenTripleOk = lastIsEven && parityTripleRun >= 3 && parityTripleRun <= 6;
     const oddTripleOk = !lastIsEven && parityTripleRun >= 3 && parityTripleRun <= 6;
-    const evenOdd = this.computeParity(currOffset, freshPool, sessionEdgePass && lorenzStableOk, zRun, parityTargetPct, evenTripleOk, oddTripleOk, trendGateOn);
+    const evenOdd = this.computeParity(
+      currOffset,
+      freshPool,
+      sessionEdgePass && lorenzStableOk,
+      zRun,
+      parityTargetPct,
+      evenTripleOk,
+      oddTripleOk,
+      trendGateOn,
+      settleStep,
+      botJump,
+      D,
+      totalContracts,
+    );
     const is1sSymbol = input.symbol.startsWith("1HZ");
     const riseFall = this.computeDirection(sessionEdgePass && lorenzStableOk, !!input.navRules?.lorenzStable, settleStep, D, isNewLiveTick, is1sSymbol, trendGateOn);
     const fmtPrice = input.price > 0 ? input.price.toFixed(input.pip) : "";
@@ -2401,7 +2414,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
    *  matrix exponentiation, corroborated by Wald–Wolfowitz pair/run clustering
    *  (runsZScore <= 0), micro-window momentum, fresh parity balance, and
    *  the live Session Edge Gate. */
-    private computeParity(
+   private computeParity(
     currOffset: number,
     freshPool: number[] = [],
     sessionEdgePass: boolean = true,
@@ -2410,6 +2423,10 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     evenTripleOk: boolean = false,
     oddTripleOk: boolean = false,
     requireTickTrend: boolean = false,
+    settleStep: number = 2,
+    botJump: number = 3,
+    D: number = 1,
+    totalContracts: number = 1,
   ): ParityBlock {
     const N = Math.min(this.count, this.bufferSize);
     let rawEven = 0.0;
@@ -2436,9 +2453,25 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const momentumEven = microEvenFrac - baselineEven;
     const momentumOdd = (1.0 - microEvenFrac) - baselineOdd;
 
-    // Pure M^D matrix parity probability
+    // Pure M^(entryDelay + D) matrix parity probability
     const pEven = clamp(rawEven, 0.05, 0.95);
     const pOdd = 1.0 - pEven;
+
+    // Multi-Contract Stride Check across C1..Max Contracts (T+Delay+D, +Jump+D...)
+    let futureEvenClear = true;
+    let futureOddClear = true;
+    if (totalContracts > 1) {
+      const TStep = new Float64Array(100);
+      for (let c = 1; c < totalContracts; c++) {
+        const cStep = settleStep + c * (botJump + D);
+        this.matPower10x10(this.T1, cStep, TStep);
+        let cEven = 0.0;
+        for (let d = 0; d < 10; d += 2) cEven += TStep[currOffset + d];
+        const cOdd = 1.0 - cEven;
+        if (cEven < 0.5) futureEvenClear = false;
+        if (cOdd < 0.5) futureOddClear = false;
+      }
+    }
 
     // Exact Lookback-driven edge & micro-pulse momentum band (aligned with Over/Under)
     const activeLookback = Math.max(3, this.bufferSize);
@@ -2451,7 +2484,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const userFloor = Number.isFinite(parityTargetPct) ? clamp(parityTargetPct! / 100, 0.05, 0.98) : 0;
     const requiredParityProb = Math.max(0.5 + minEdgeRequired, userFloor > 0.5 ? userFloor : 0);
 
-        // Pair/streak clustering gate: blocks choppy E-O-E-O alternation
+    // Pair/streak clustering gate: blocks choppy E-O-E-O alternation
     const pairClusteringActive = runsZScore <= 0.5;
 
     // Direct 2-state Parity Markov Persistence: P(Even -> Even) and P(Odd -> Odd)
@@ -2485,6 +2518,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       pairClusteringActive &&
       evenTripleOk &&
       evenPersistOk &&
+      futureEvenClear &&
       evenRising &&
       pEven >= requiredParityProb &&
       momentumEven >= minMomentum &&
@@ -2495,11 +2529,12 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       pairClusteringActive &&
       oddTripleOk &&
       oddPersistOk &&
+      futureOddClear &&
       oddRising &&
       pOdd >= requiredParityProb &&
       momentumOdd >= minMomentum &&
       momentumOdd <= maxMomentum;
-
+   
     let rec: ParityBlock["rec"] = "HOLD";
     let prob = Math.max(pEven, pOdd);
     let velocity = pEven >= pOdd ? momentumEven : momentumOdd;
