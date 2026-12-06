@@ -139,11 +139,20 @@ check("missing RTT fails closed", !rNoRtt.latencyGatePassed && rNoRtt.alertDecis
 
 // Delay=0, Jump=0, Duration=5, Max Contracts=5 settles at T+5,10,15,20,25 —
 // identical tick indices to Delay=0, Jump=4, Duration=1, Max Contracts=5.
-const rDur5ZeroDelay = run(
-  0,
-  { ...allOff, multiHit: true },
-  { ...thr, entryDelayTicks: 0, botJumpTicks: 0, maxContracts: 5, multiHitPct: 0 },
-);
+const engDur5ZeroDelay = new DigitsEngine(25);
+const rDur5ZeroDelay = engDur5ZeroDelay.evaluateSnapshot(digits, prices, {
+  price: prices[prices.length - 1],
+  pip: 2,
+  epoch: 0,
+  duration: 5,
+  symbol: "R_100",
+  rttMs: 100,
+  market: "matches",
+  barrier: 4,
+  predictDigit: 0,
+  navRules: { ...allOff, multiHit: true },
+  navThresholds: { ...thr, entryDelayTicks: 0, botJumpTicks: 0, maxContracts: 5, multiHitPct: 0 },
+});
 const engDur1Jump4 = new DigitsEngine(25);
 const rDur1Jump4 = engDur1Jump4.evaluateSnapshot(digits, prices, {
   price: prices[prices.length - 1],
