@@ -137,20 +137,32 @@ check("plain index: 400ms RTT passes the 500ms gate", rPlainOk.pingThresholdMs =
 const rNoRtt = run(0, { ...allOff, multiHit: true }, thr, "R_100", NaN);
 check("missing RTT fails closed", !rNoRtt.latencyGatePassed && rNoRtt.alertDecision === "HOLD / UNSAFE LATENCY");
 
-// Delay=0, Jump=0, Duration=5, Max Contracts=5 settles at T+5,10,15,20,25 (not T+1..5).
+// Delay=0, Jump=0, Duration=5, Max Contracts=5 settles at T+5,10,15,20,25 —
+// identical tick indices to Delay=0, Jump=4, Duration=1, Max Contracts=5.
 const rDur5ZeroDelay = run(
   0,
   { ...allOff, multiHit: true },
   { ...thr, entryDelayTicks: 0, botJumpTicks: 0, maxContracts: 5, multiHitPct: 0 },
 );
-const rDur5Single = run(
-  0,
-  { ...allOff, multiHit: true },
-  { ...thr, entryDelayTicks: 0, botJumpTicks: 0, maxContracts: 1, multiHitPct: 0 },
-);
+const engDur1Jump4 = new DigitsEngine(25);
+const rDur1Jump4 = engDur1Jump4.evaluateSnapshot(digits, prices, {
+  price: prices[prices.length - 1],
+  pip: 2,
+  epoch: 0,
+  duration: 1,
+  symbol: "R_100",
+  rttMs: 100,
+  market: "matches",
+  barrier: 4,
+  predictDigit: 0,
+  navRules: { ...allOff, multiHit: true },
+  navThresholds: { ...thr, entryDelayTicks: 0, botJumpTicks: 4, maxContracts: 5, multiHitPct: 0 },
+});
 check(
-  "Delay=0, Jump=0, Duration>1: multi-contract atLeastOneHitProb strictly exceeds single-contract landingProb",
-  rDur5ZeroDelay.digits[0].atLeastOneHitProb > rDur5Single.digits[0].landingProb,
+  "Delay=0, Jump=0, Duration=5 matches exact T+5,10,15,20,25 settlement schedule",
+  !!rDur1Jump4 &&
+    Math.abs(rDur5ZeroDelay.digits[0].atLeastOneHitProb - rDur1Jump4.digits[0].atLeastOneHitProb) < 1e-12 &&
+    Math.abs(rDur5ZeroDelay.digits[0].multiHitProb - rDur1Jump4.digits[0].multiHitProb) < 1e-12,
 );
 
 if (failures > 0) {
