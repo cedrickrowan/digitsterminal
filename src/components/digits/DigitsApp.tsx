@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Subject } from "rxjs";
-import { auditTime } from "rxjs/operators";
 import { DerivClient, decimalsForSymbol, type AuthInfo, type ConnState, type ContractType } from "@/lib/deriv/derivClient";
 import { fetchScanHistories } from "@/lib/deriv/scanner";
 import { SYMBOLS } from "@/lib/deriv/types";
@@ -81,7 +80,7 @@ export default function DigitsApp() {
   staleRef.current = stale;
   const [signals, setSignals] = useState<Signal[]>([]);
   const sessionStatsRef = useRef<{ edgePct: number; settled: number }>({ edgePct: 0, settled: 0 });
-  useEffect(() => {
+    useEffect(() => {
     const resolved = signals.filter((s) => s.result === "win" || s.result === "loss");
     if (resolved.length === 0) {
       sessionStatsRef.current = { edgePct: 0, settled: 0 };
@@ -89,9 +88,23 @@ export default function DigitsApp() {
     }
     const wins = resolved.reduce((a, s) => a + (s.result === "win" ? 1 : 0), 0);
     const realized = wins / resolved.length;
+    const fallbackExpected = (s: Signal): number => {
+      const m = s.market ?? "matches";
+      if (m === "differs") return 0.9;
+      if (m === "evenodd" || m === "risefall") return 0.5;
+      if (m === "overunder") {
+        const sideStr = typeof s.side === "string" ? s.side.trim().toUpperCase() : "";
+        const match = sideStr.match(/(\d)/);
+        const b = match ? Number(match[1]) : Math.max(0, Math.min(9, Math.round(Number(s.predicted ?? 4))));
+        return sideStr.includes("UNDER") ? b / 10 : (9 - b) / 10;
+      }
+      return 0.1;
+    };
     const expected =
-      resolved.reduce((a, s) => a + (typeof s.expected === "number" && Number.isFinite(s.expected) ? s.expected : 0.1), 0) /
-      resolved.length;
+      resolved.reduce(
+        (a, s) => a + (typeof s.expected === "number" && Number.isFinite(s.expected) ? s.expected : fallbackExpected(s)),
+        0,
+      ) / resolved.length;
     sessionStatsRef.current = { edgePct: (realized - expected) * 100, settled: resolved.length };
   }, [signals]);
   const [lastPrice, setLastPrice] = useState<number | null>(null);
@@ -127,6 +140,8 @@ export default function DigitsApp() {
   const armedRef = useRef(armed);
   const pendingSimRef = useRef<Array<{
     id: number;
+    entryTick: number;
+    entryLocked: boolean;
     checkTicks: number[];
     predicted: number;
     entryPrice: number;
@@ -159,10 +174,11 @@ export default function DigitsApp() {
   const nextFireAtRef = useRef<number>(0); // performance.now() target for next scheduled fire
   const fireTimerRef = useRef<number | null>(null);
   const alertTickIdRef = useRef(0);
-  // LIFO tick coalescer — if multiple tick packets are queued in the same
-  // task, only the newest wins. Older packets are discarded before analysis.
-  const pendingTickRef = useRef<{ digit: number; quote: number; arrival: number; epoch: number; tickId: number } | null>(null);
-  const coalesceScheduledRef = useRef(false);
+   // FIFO sequential tick queue — ensures polling batches and rapid bursts
+  // feed every tick in exact order to both the Worker and resolveSims,
+  // while keeping UI rendering throttled separately via scheduleRender().
+  const pendingTicksRef = useRef<Array<{ digit: number; quote: number; arrival: number; epoch: number; tickId: number; isStale: boolean }>>([]);
+  const queueScheduledRef = useRef(false);
   // ticker for countdown updates
   const [tick, setTick] = useState(0);
   const driftMsRef = useRef(0);
@@ -396,13 +412,16 @@ export default function DigitsApp() {
               ? Math.min(20, Math.max(1, Math.floor(Number(currentCfg.navThresholds?.maxContracts ?? 5))))
               : 1;
             const dur = Math.max(1, currentCfg.duration);
-            const firstSettle = totalTicksRef.current + entryDelay + dur;
+            const entryTick = totalTicksRef.current + entryDelay;
+            const firstSettle = entryTick + dur;
             const checkTicks: number[] = [];
             for (let c = 0; c < maxRuns; c++) {
               checkTicks.push(firstSettle + c * (botJump + dur));
             }
             pendingSimRef.current.push({
               id: sigId,
+              entryTick,
+              entryLocked: entryDelay === 0,
               checkTicks,
               predicted: nav!.navTargetDigit,
               entryPrice,
@@ -443,7 +462,7 @@ export default function DigitsApp() {
 
     const stream = new Subject<{ digit: number; ts: number; tickId: number; rtt: number; quote: number; pip: number }>();
     tickStreamRef.current = stream;
-    const sub = stream.pipe(auditTime(0)).subscribe(({ digit, ts, tickId, rtt, quote, pip }) => {
+    const sub = stream.subscribe(({ digit, ts, tickId, rtt, quote, pip }) => {
       worker.postMessage({
         type: "tick",
         digit,
@@ -523,7 +542,7 @@ export default function DigitsApp() {
     totalTicksRef.current = 0;
     lastPriceRef.current = 0;
     confRef.current = 0;
-    pendingTickRef.current = null;
+    pendingTicksRef.current = [];
     pendingSimRef.current = [];
     lastSignalTickRef.current = 0;
     setNavResult(null);
@@ -540,37 +559,42 @@ export default function DigitsApp() {
   }, [cancelLeadUpFire, scheduleRender]);
   
   const evaluateAndMaybeFire = useCallback(() => {}, []);
-
-    const resolveSims = useCallback((latestDigit: number) => {
-    const idx = totalTicksRef.current;
-    const latestPrice = lastPriceRef.current;
+  
+    const resolveSims = useCallback((tickDigit: number, tickPrice: number, tickIdx: number) => {
     const remaining: typeof pendingSimRef.current = [];
     const resolved: Array<{ id: number; result: "win" | "loss"; digit: number; exitPrice: number; exitTick: number }> = [];
+    const lockedEntries: Array<{ id: number; entryPrice: number; entryTick: number }> = [];
 
-    for (const p of pendingSimRef.current) {
+    for (const item of pendingSimRef.current) {
+      let p = item;
+      if (!p.entryLocked && tickIdx >= p.entryTick) {
+        p = { ...p, entryPrice: tickPrice, entryLocked: true };
+        lockedEntries.push({ id: p.id, entryPrice: tickPrice, entryTick: tickIdx });
+        setOpenEntry({ price: tickPrice, tick: tickIdx });
+      }
       if (p.checkTicks.length === 0) continue;
       const nextTick = p.checkTicks[0];
-      if (idx >= nextTick) {
+      if (tickIdx >= nextTick) {
         let hit = false;
         if (p.market === "differs") {
-          hit = latestDigit !== p.predicted;
+          hit = tickDigit !== p.predicted;
         } else if (p.market === "overunder") {
-          hit = p.side === "UNDER" ? latestDigit < p.barrier : latestDigit > p.barrier;
+          hit = p.side === "UNDER" ? tickDigit < p.barrier : tickDigit > p.barrier;
         } else if (p.market === "evenodd") {
-          hit = p.side === "ODD" ? latestDigit % 2 === 1 : latestDigit % 2 === 0;
+          hit = p.side === "ODD" ? tickDigit % 2 === 1 : tickDigit % 2 === 0;
         } else if (p.market === "risefall") {
-          hit = p.side === "FALL" ? latestPrice < p.entryPrice : latestPrice > p.entryPrice;
+          hit = p.side === "FALL" ? tickPrice < p.entryPrice : tickPrice > p.entryPrice;
         } else {
-          hit = latestDigit === p.predicted;
+          hit = tickDigit === p.predicted;
         }
 
         const restTicks = p.checkTicks.slice(1);
         if (hit) {
-          resolved.push({ id: p.id, result: "win", digit: latestDigit, exitPrice: latestPrice, exitTick: idx });
+          resolved.push({ id: p.id, result: "win", digit: tickDigit, exitPrice: tickPrice, exitTick: tickIdx });
           setMatched(true);
           setOpenEntry(null);
         } else if (restTicks.length === 0) {
-          resolved.push({ id: p.id, result: "loss", digit: latestDigit, exitPrice: latestPrice, exitTick: idx });
+          resolved.push({ id: p.id, result: "loss", digit: tickDigit, exitPrice: tickPrice, exitTick: tickIdx });
           setOpenEntry(null);
         } else {
           remaining.push({ ...p, checkTicks: restTicks });
@@ -581,13 +605,16 @@ export default function DigitsApp() {
     }
 
     pendingSimRef.current = remaining;
-    if (resolved.length) {
+    if (resolved.length || lockedEntries.length) {
       setSignals((prev) =>
         prev.map((s) => {
+          const locked = lockedEntries.find((x) => x.id === s.id);
           const r = resolved.find((x) => x.id === s.id);
-          return r
-            ? { ...s, resolvedDigit: r.digit, exitPrice: r.exitPrice, exitTick: r.exitTick, result: r.result }
-            : s;
+          let next = locked ? { ...s, entryPrice: locked.entryPrice, entryTick: locked.entryTick } : s;
+          if (r) {
+            next = { ...next, resolvedDigit: r.digit, exitPrice: r.exitPrice, exitTick: r.exitTick, result: r.result };
+          }
+          return next;
         }),
       );
     }
@@ -603,7 +630,7 @@ export default function DigitsApp() {
         setConnState(state);
         setConnDetail(detail ? `${detail}` : attempt > 0 ? `attempt ${attempt}` : "");
       },
-      onHistory: (digits, last, sym, _generation, historyPrices) => {
+     onHistory: (digits, last, sym, _generation, historyPrices) => {
         // Isolation guard: ignore history for any symbol that is no longer selected.
         if (sym !== cfgRef.current.symbol) return;
         // Keep aligned valid digit/price pairs, including digit 0.
@@ -617,7 +644,9 @@ export default function DigitsApp() {
         ring.pushMany(clean.slice(-MAX_BUFFER));
         navigatorPriceRef.current!.reset();
         for (const price of cleanPrices.slice(-MAX_BUFFER)) navigatorPriceRef.current!.push(price);
-        totalTicksRef.current = ring.length;
+        // Keep totalTicksRef monotonic on reconnect/resync so open simulated entries
+        // never have their target settlement tick stranded above the counter.
+        totalTicksRef.current = Math.max(totalTicksRef.current, ring.length);
         lastPriceRef.current = last;
         setLastPrice(last);
         // Reseed the worker's ring buffer to match the trimmed history.
@@ -691,28 +720,36 @@ export default function DigitsApp() {
           ps.push(quote);
           priceDeltasRef.current!.push(Math.abs(quote - prevPrice));
         }
-        // LIFO coalescer — if the main thread was busy and multiple ticks
-        // stacked up in the task queue, only the newest packet drives
-        // downstream analysis. Buffer/history still records every digit.
-        pendingTickRef.current = { digit, quote, arrival, epoch: 0, tickId: totalTicksRef.current };
-        if (!coalesceScheduledRef.current) {
-          coalesceScheduledRef.current = true;
+        // FIFO sequential queue — process every tick in exact order so polling
+        // batches never skip settlement ticks or drop digits from the Worker.
+        pendingTicksRef.current.push({
+          digit,
+          quote,
+          arrival,
+          epoch,
+          tickId: totalTicksRef.current,
+          isStale,
+        });
+        if (!queueScheduledRef.current) {
+          queueScheduledRef.current = true;
           queueMicrotask(() => {
-            coalesceScheduledRef.current = false;
-            const latest = pendingTickRef.current;
-            pendingTickRef.current = null;
-            if (!latest) return;
-            // Fan the newest tick into the worker analysis engine.
-            tickStreamRef.current?.next({
-              digit: latest.digit,
-              ts: performance.now(),
-              tickId: latest.tickId,
-              rtt: medianOf(pingMedianRef.current),
-              quote: latest.quote,
-              pip: clientRef.current?.getPipSize() ?? decimalsForSymbol(cfgRef.current.symbol),
-            });
-            resolveSims(latest.digit);
-            if (!isStale) evaluateAndMaybeFire();
+            queueScheduledRef.current = false;
+            const batch = pendingTicksRef.current.splice(0);
+            if (batch.length === 0) return;
+            const rtt = medianOf(pingMedianRef.current);
+            const pipSize = clientRef.current?.getPipSize() ?? decimalsForSymbol(cfgRef.current.symbol);
+            for (const item of batch) {
+              tickStreamRef.current?.next({
+                digit: item.digit,
+                ts: performance.now(),
+                tickId: item.tickId,
+                rtt,
+                quote: item.quote,
+                pip: pipSize,
+              });
+              resolveSims(item.digit, item.quote, item.tickId);
+              if (!item.isStale) evaluateAndMaybeFire();
+            }
             scheduleRender();
           });
         }
