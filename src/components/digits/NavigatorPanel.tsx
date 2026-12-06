@@ -345,10 +345,10 @@ function NavigatorPanelImpl({ result, alertElapsedMs, waiting, filled, size, mar
               tone={Math.abs(result.hurstH - 0.5) >= hurstMinEdge ? "good" : undefined}
             />
             <Diag label="CUSUM" value={result.cusum.toFixed(1) + (result.cusumShift ? " ⚠shift" : "")} title="Page-Hinkley regime-shift accumulator" />
-            <Diag
-              label="AMI lags"
-              value={result.amiLags.map((v) => v.toFixed(2)).join(" ")}
-              title={`Algorithmic mutual information across lags 1..${result.amiLags.length} (Miller-Madow corrected, scaled to buffer)`}
+           <Diag
+              label={`AMI (${result.amiLags.length}C)`}
+              value={result.amiLags.length > 0 ? result.amiLags.map((v) => v.toFixed(2)).join(" ") : "—"}
+              title={`Algorithmic mutual information at your exact contract settlement ticks starting at t+${result.settleStep} (Miller-Madow corrected)`}
             />
             <Diag
               label="RTT / gate"
