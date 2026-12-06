@@ -412,7 +412,19 @@ const MARKETS: { key: Market; label: string }[] = [
               }}
             />
           </div>
-
+          <div className="flex items-center justify-between border-t border-border pt-1.5 text-[11px]">
+            <label className="flex items-center gap-2 text-muted-foreground">
+              <input
+                type="checkbox"
+                checked={!!cfg.navThresholds.requireTickTrend}
+                onChange={(e) => {
+                  const next = { ...cfg.navThresholds, requireTickTrend: e.target.checked };
+                  onChange({ navThresholds: next });
+                }}
+              />
+              <span>Require Tick Trend (tick-over-tick slope)</span>
+            </label>
+          </div>
           <div className="flex items-center justify-between border-t border-border pt-1.5 text-[11px]">
             <label className="flex items-center gap-2 text-muted-foreground">
               <input
