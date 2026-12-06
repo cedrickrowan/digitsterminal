@@ -1805,9 +1805,10 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const sessionEdgePass = !edgeGateOn || settledCount === 0 || liveEdgePct >= edgeGateMin;
     const lorenzStableOk = !input.navRules?.lorenzStable || !lorenzFlip;
     const trendGateOn = !!input.navThresholds?.requireTickTrend;
-    const ouTargetPct = input.navRules?.barrier ? input.navThresholds?.barrierPct : undefined;
+    const ouTargetPct = input.navThresholds?.barrierPct;
     const parityTargetPct = input.navRules?.parity ? input.navThresholds?.parityPct : undefined;
     const overUnder = this.computeOverUnder(
+      currDigit,
       currOffset,
       barrier,
       deadZoneLimit,
@@ -1817,6 +1818,10 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       ouTargetPct,
       parityTargetPct,
       trendGateOn,
+      settleStep,
+      botJump,
+      D,
+      totalContracts,
     );
     const lastIsEven = currDigit % 2 === 0;
     let parityTripleRun = 0;
@@ -2176,6 +2181,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
    *    Barrier 9: Under 9 only (digits 0-8 win, 9 loses). P(Over) = 0.
    */
    private computeOverUnder(
+    currDigit: number,
     currOffset: number,
     barrier: number,
     deadZoneLimit = NAV_TIE_DEAD_ZONE,
@@ -2185,12 +2191,16 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     ouTargetPct?: number,
     parityTargetPct?: number,
     requireTickTrend: boolean = false,
+    settleStep: number = 2,
+    botJump: number = 3,
+    D: number = 1,
+    totalContracts: number = 1,
   ): OverUnderBlock {
     const N = Math.min(this.count, this.bufferSize);
     let rawOver = 0.0;
     let rawUnder = 0.0;
 
-   for (let d = 0; d < 10; d++) {
+    for (let d = 0; d < 10; d++) {
       const p = this.TSettle[currOffset + d];
       if (d > barrier) rawOver += p;
       else if (d < barrier) rawUnder += p;
@@ -2224,7 +2234,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const fairOver = (9 - barrier) / 10;
     const fairUnder = barrier / 10;
 
-    // 1. Barrier-specific Wald-Wolfowitz Zone Runs Z-score (blocks OVER-UNDER-OVER-UNDER chop)
+    // 1. Extreme whipsaw guard only (allows normal barrier runs without false HOLDs)
     let zRuns = 1;
     let nOverSide = 0;
     let nNotOverSide = 0;
@@ -2239,24 +2249,45 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       (2.0 * nOverSide * nNotOverSide * (2.0 * nOverSide * nNotOverSide - N)) /
       Math.max(1, N * N * (N - 1));
     const zoneRunsZ = (zRuns - muZR) / (Math.sqrt(Math.max(0, varZR)) + 1e-6);
-    const zoneClusteringOk = zoneRunsZ <= 0.5;
+    const zoneClusteringOk = zoneRunsZ < 1.75;
 
-        // 2. Exact Lookback-driven edge & micro-pulse momentum band
+    // 2. Exact Lookback-driven edge & micro-pulse momentum band
     const activeLookback = Math.max(3, this.bufferSize);
     const activePulse = Math.max(3, microN);
     const minEdgeRequired = clamp(0.24 / Math.sqrt(activeLookback), 0.008, 0.06);
     const minMomentum = clamp(0.08 / Math.sqrt(activePulse), 0.008, 0.03);
     const maxMomentum = clamp(1.45 / Math.sqrt(activePulse), 0.08, 0.35);
 
-    // Respect user's O/U confluence % input field when barrier rule is enabled
+    // Always honor your O/U threshold % input when set above the fair barrier probability
     const userFloor = Number.isFinite(ouTargetPct) ? clamp(ouTargetPct! / 100, 0.05, 0.98) : 0;
     const requiredOverProb = Math.max(fairOver + minEdgeRequired, userFloor > fairOver ? userFloor : 0);
     const requiredUnderProb = Math.max(fairUnder + minEdgeRequired, userFloor > fairUnder ? userFloor : 0);
 
     const tieLimit = barrier === 0 || barrier === 9 ? Math.max(deadZoneLimit, 0.15) : deadZoneLimit;
-    const tieBlocked = pTie >= tieLimit;
+    let tieBlocked = pTie >= tieLimit;
 
-        // 3. Optional Even/Odd majority-parity support (active when Parity confluence is checked ON)
+    // 3. Multi-Contract Stride Check across C1..Max Contracts (T+Delay+D, +Jump+D...)
+    let futureOverClear = true;
+    let futureUnderClear = true;
+    if (totalContracts > 1) {
+      const TStep = new Float64Array(100);
+      for (let c = 1; c < totalContracts; c++) {
+        const cStep = settleStep + c * (botJump + D);
+        this.matPower10x10(this.T1, cStep, TStep);
+        const cTie = TStep[currOffset + barrier];
+        if (cTie >= tieLimit) tieBlocked = true;
+        let cOver = 0.0;
+        let cUnder = 0.0;
+        for (let d = 0; d < 10; d++) {
+          if (d > barrier) cOver += TStep[currOffset + d];
+          else if (d < barrier) cUnder += TStep[currOffset + d];
+        }
+        if (cOver < fairOver) futureOverClear = false;
+        if (cUnder < fairUnder) futureUnderClear = false;
+      }
+    }
+
+    // 4. Optional Even/Odd majority-parity support (active when Parity confluence is checked ON)
     let pEvenHorizon = 0.0;
     let overEvenDigits = 0, overOddDigits = 0;
     let underEvenDigits = 0, underOddDigits = 0;
@@ -2293,6 +2324,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       sessionEdgePass &&
       !tieBlocked &&
       zoneClusteringOk &&
+      futureOverClear &&
       overParityOk &&
       overRising &&
       barrier < 9 &&
@@ -2304,6 +2336,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       sessionEdgePass &&
       !tieBlocked &&
       zoneClusteringOk &&
+      futureUnderClear &&
       underParityOk &&
       underRising &&
       barrier > 0 &&
