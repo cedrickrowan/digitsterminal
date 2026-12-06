@@ -2287,7 +2287,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       prob,
       velocity,
     };
-
+   }
     /** Even/Odd horizon engine (v3): P(Even) = Σ_{even d} [M^D]_{s0,d} via
    *  matrix exponentiation, corroborated by Wald–Wolfowitz pair/run clustering
    *  (runsZScore <= 0), micro-window momentum, fresh parity balance, and
@@ -2437,6 +2437,8 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       baselineUp: 0.5,
       momentumRise: 0,
       momentumFall: 0,
+      riseTrend: "flat",
+      fallTrend: "flat",
       runLength: 0,
       runDir: "FLAT",
       rec: "HOLD",
@@ -2683,6 +2685,8 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       baselineUp,
       momentumRise,
       momentumFall,
+      riseTrend,
+      fallTrend,
       runLength,
       runDir,
       rec,
