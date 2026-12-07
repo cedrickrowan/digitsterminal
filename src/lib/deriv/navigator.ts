@@ -541,23 +541,27 @@ hits.push({
       : (fresh ? "FRESH · anti-tired ok" : "TIRED · suppressed"),
   });
 
-  // 12. Parity confluence (Matches: C1 >= threshold AND multi-contract avg > 50%; Differs: opposite parity >= threshold)
+    // 12. Parity confluence (Matches: C1 >= threshold AND multi-contract avg > 50%; Differs: opposite parity across C1..Max Contracts)
   const even = target % 2 === 0;
   const pPar = parity ? (even ? parity.pEven : parity.pOdd) : 0;
   const avgPar = even ? multiEvenAvg : 1 - multiEvenAvg;
   const pOppPar = parity ? (1 - pPar) : 0;
+  const avgOppPar = 1 - avgPar;
   const parityThr = t.parityPct / 100;
   const multiParOk = totalContracts <= 1 || avgPar > 0.50;
+  const multiOppParOk = totalContracts <= 1 || avgOppPar > 0.50;
   hits.push({
     rule: "parity",
     label: NAV_RULE_LABELS.parity,
     enabled: on("parity"),
-    pass: !!parity && (isDiffers ? pOppPar >= parityThr : (pPar >= parityThr && multiParOk)),
+    pass: !!parity && (isDiffers ? (pOppPar >= parityThr && multiOppParOk) : (pPar >= parityThr && multiParOk)),
     metric: isDiffers ? pOppPar : pPar,
     slopeDir: "up",
     detail: parity
       ? (isDiffers
-          ? `P(${even ? "ODD" : "EVEN"}) ${pctOf(pOppPar)} ≥ ${t.parityPct}% (against ${target})`
+          ? totalContracts > 1
+            ? `P(${even ? "ODD" : "EVEN"}) ${pctOf(pOppPar)} ≥ ${t.parityPct}% · ${totalContracts}C avg ${pctOf(avgOppPar)} (against ${target})`
+            : `P(${even ? "ODD" : "EVEN"}) ${pctOf(pOppPar)} ≥ ${t.parityPct}% (against ${target})`
           : totalContracts > 1
             ? `P(${even ? "EVEN" : "ODD"}) ${pctOf(pPar)} ≥ ${t.parityPct}% · ${totalContracts}C avg ${pctOf(avgPar)}`
             : `P(${even ? "EVEN" : "ODD"}) ${pctOf(pPar)} ≥ ${t.parityPct}%`)
@@ -582,13 +586,17 @@ hits.push({
       } else if (ou.deadZone) {
         barrierDetail = `dead zone P(tie) ${pctOf(ou.pTie)} ≥ ${t.deadZoneThresholdPct ?? 10}%`;
       } else if (target > ou.barrier) {
-        barrierPass = ou.pUnder >= barrierThr;
+        barrierPass = ou.pUnder >= barrierThr && multiUnderOk;
         barrierProb = ou.pUnder;
-        barrierDetail = `UNDER ${pctOf(ou.pUnder)} ≥ ${t.barrierPct}% (against >${ou.barrier})`;
+        barrierDetail = totalContracts > 1
+          ? `UNDER ${pctOf(ou.pUnder)} ≥ ${t.barrierPct}% · ${totalContracts}C avg ${pctOf(multiUnderAvg)} (against >${ou.barrier})`
+          : `UNDER ${pctOf(ou.pUnder)} ≥ ${t.barrierPct}% (against >${ou.barrier})`;
       } else {
-        barrierPass = ou.pOver >= barrierThr;
+        barrierPass = ou.pOver >= barrierThr && multiOverOk;
         barrierProb = ou.pOver;
-        barrierDetail = `OVER ${pctOf(ou.pOver)} ≥ ${t.barrierPct}% (against <${ou.barrier})`;
+        barrierDetail = totalContracts > 1
+          ? `OVER ${pctOf(ou.pOver)} ≥ ${t.barrierPct}% · ${totalContracts}C avg ${pctOf(multiOverAvg)} (against <${ou.barrier})`
+          : `OVER ${pctOf(ou.pOver)} ≥ ${t.barrierPct}% (against <${ou.barrier})`;
       }
     } else {
       if (ou.barrier === 0) {
