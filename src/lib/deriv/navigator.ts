@@ -1889,7 +1889,17 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       totalContracts,
     );
     const is1sSymbol = input.symbol.startsWith("1HZ");
-    const riseFall = this.computeDirection(sessionEdgePass && lorenzStableOk, !!input.navRules?.lorenzStable, settleStep, D, isNewLiveTick, is1sSymbol, trendGateOn);
+    const riseFall = this.computeDirection(
+      sessionEdgePass && lorenzStableOk,
+      !!input.navRules?.lorenzStable,
+      settleStep,
+      D,
+      isNewLiveTick,
+      is1sSymbol,
+      trendGateOn,
+      botJump,
+      totalContracts,
+    );
     const fmtPrice = input.price > 0 ? input.price.toFixed(input.pip) : "";
     const pingThresholdMs = is1sSymbol ? 350 : 500;
     const actualRtt = input.rttMs ?? Number.POSITIVE_INFINITY;
@@ -2682,7 +2692,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
    *  ΔS = S_t − S_{t−1} — fully separated from digit modulo arithmetic.
    *  Tracks baseline vs micro-window up/down fractions (momentum), current
    *  directional run length, and dedicated ΔS Lorenz phase-space stability. */
-   private computeDirection(
+  private computeDirection(
     gatesPass: boolean = true,
     lorenzFilterOn: boolean = false,
     settleStep: number = 2,
@@ -2690,6 +2700,8 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     advanceLorenz: boolean = true,
     is1sSymbol: boolean = true,
     requireTickTrend: boolean = false,
+    botJump: number = 3,
+    totalContracts: number = 1,
   ): DirectionBlock {
     const avail = Math.min(this.deltaCount, this.bufferSize, 5000);
     const flat: DirectionBlock = {
@@ -2767,23 +2779,24 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const netMicroStretchAtr = avgStepSize > 0 ? Math.abs(microGain - microLoss) / (avgStepSize * Math.sqrt(microN)) : 0;
     const notOverstretched = netMicroStretchAtr <= 2.2;
 
-    // 2b. 3-Tick Price Acceleration (a_t = v_fast - v_prev) + Sub-Minute (D-tick) & 1-Minute OHLC Candle Wick Guards
+      // 2b. Duration-Scaled Price Acceleration (v_fast over D ticks vs v_prev over prior D ticks) + OHLC Wick Guards
     const pAvail = Math.min(this.priceCount, this.bufferSize, 5000);
+    const accelSpan = Math.max(2, Math.min(10, Math.floor(duration)));
     let accelRiseOk = true;
     let accelFallOk = true;
     let candleRiseOk = true;
     let candleFallOk = true;
-    if (pAvail >= 7 && avgStepSize > 0) {
+    if (pAvail >= accelSpan * 2 + 1 && avgStepSize > 0) {
       const pNow = this.prices[(this.priceCount - 1) % 5000];
-      const p3 = this.prices[(this.priceCount - 4) % 5000];
-      const p6 = this.prices[(this.priceCount - 7) % 5000];
-      const vFast = (pNow - p3) / (3 * avgStepSize);
-      const vPrev = (p3 - p6) / (3 * avgStepSize);
+      const pMid = this.prices[(this.priceCount - 1 - accelSpan) % 5000];
+      const pOld = this.prices[(this.priceCount - 1 - accelSpan * 2) % 5000];
+      const vFast = (pNow - pMid) / (accelSpan * avgStepSize);
+      const vPrev = (pMid - pOld) / (accelSpan * avgStepSize);
       const accel = vFast - vPrev;
       accelRiseOk = accel >= -0.05;
       accelFallOk = accel <= 0.05;
 
-      // Micro D-tick sub-minute OHLC candle (e.g., 3..10 ticks)
+      // Micro D-tick sub-minute OHLC candle (scaled to selected Duration D)
       const subTicks = Math.min(pAvail, Math.max(3, duration));
       let subOpen = this.prices[(this.priceCount - subTicks) % 5000];
       let subHigh = subOpen;
@@ -2822,6 +2835,29 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       }
     }
 
+    // 2c. Horizon-Aligned D-Tick Price Clustering Persistence across Entry Delay + Duration (settleStep)
+    const durSpan = Math.max(1, Math.floor(duration));
+    const lagOffset = Math.max(1, Math.min(settleStep, Math.floor(pAvail / 4)));
+    let uuPriceTrans = 0, uPriceTotal = 0, ddPriceTrans = 0, dPriceTotal = 0;
+    if (pAvail > durSpan + lagOffset + 4) {
+      const pStart = this.priceCount - pAvail;
+      for (let i = 0; i < pAvail - durSpan - lagOffset; i++) {
+        const moveA = this.prices[(pStart + i + durSpan) % 5000] - this.prices[(pStart + i) % 5000];
+        const moveB = this.prices[(pStart + i + lagOffset + durSpan) % 5000] - this.prices[(pStart + i + lagOffset) % 5000];
+        if (moveA > 0) {
+          uPriceTotal++;
+          if (moveB > 0) uuPriceTrans++;
+        } else if (moveA < 0) {
+          dPriceTotal++;
+          if (moveB < 0) ddPriceTrans++;
+        }
+      }
+    }
+    const pRisePersist = uPriceTotal >= 4 ? uuPriceTrans / uPriceTotal : 0.5;
+    const pFallPersist = dPriceTotal >= 4 ? ddPriceTrans / dPriceTotal : 0.5;
+    const risePersistOk = pRisePersist >= 0.51;
+    const fallPersistOk = pFallPersist >= 0.51;
+
     // 3. Dedicated Price-Increment (ΔS) Lorenz Attractor
     const latestDelta = this.deltas[(this.deltaCount - 1) % 5000];
     const prevPriceWingLeft = this.priceLorenzX < 0;
@@ -2852,7 +2888,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const priceWingRight = this.priceLorenzX >= 0;
     const priceWingFlip = this.lastPriceLorenzFlip;
 
-    // 4. Current directional price run & latest price impulse strength (not early, not fading)
+    // 4. Duration-Scaled Directional Price Clustering Run (supports D=1, 2, 3+ waves without exhausted tails)
     let runLength = 0;
     let runDir: DirectionBlock["runDir"] = "FLAT";
     for (let k = avail - 1; k >= 0; k--) {
@@ -2866,14 +2902,17 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
         runLength++;
       } else break;
     }
+    const minPriceRun = Math.max(2, Math.min(4, Math.floor(duration)));
+    const maxPriceRun = Math.max(5, Math.floor(duration) + 4);
     const latestStepStrong = Math.abs(latestDelta) >= avgStepSize * 0.75;
-    const sweetSpotPriceRun = runLength >= 2 && runLength <= 5 && latestStepStrong && accelRiseOk && candleRiseOk;
-    const sweetSpotFallRun = runLength >= 2 && runLength <= 5 && latestStepStrong && accelFallOk && candleFallOk;
+    const sweetSpotPriceRun = runLength >= minPriceRun && runLength <= maxPriceRun && latestStepStrong && accelRiseOk && candleRiseOk;
+    const sweetSpotFallRun = runLength >= minPriceRun && runLength <= maxPriceRun && latestStepStrong && accelFallOk && candleFallOk;
 
-    // 5. Horizon-projected probability across Entry Delay + Duration (settleStep)
+    // 5. Horizon-projected probability across Entry Delay + Duration (settleStep) & Multi-Contract Stride
     const decay = Math.pow(0.94, Math.max(0, settleStep - 1));
     const horizonBoost = Math.sqrt(Math.max(1, duration));
-    const rawEdge = ((baselineUp - 0.5) + 0.6 * momentumRise) * decay * Math.min(1.6, 0.85 + 0.15 * horizonBoost);
+    const baseDirectionalEdge = ((baselineUp - 0.5) + 0.6 * momentumRise) * Math.min(1.6, 0.85 + 0.15 * horizonBoost);
+    const rawEdge = baseDirectionalEdge * decay;
     const pRise = clamp(0.5 + rawEdge, 0.05, 0.95);
     const pFall = 1 - pRise;
 
@@ -2882,6 +2921,18 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const minEdgeRequired = clamp(0.24 / Math.sqrt(activeLookback), 0.01, 0.06);
     const minMomentum = clamp(0.08 / Math.sqrt(activePulse), 0.008, 0.03);
     const maxMomentum = clamp(1.45 / Math.sqrt(activePulse), 0.08, 0.35);
+
+    // Ensure every scheduled contract C1..Max Contracts retains positive directional edge
+    let futureRiseClear = true;
+    let futureFallClear = true;
+    if (totalContracts > 1) {
+      const lastStep = settleStep + (totalContracts - 1) * (botJump + duration);
+      const lastDecay = Math.pow(0.94, Math.max(0, lastStep - 1));
+      const lastPRise = clamp(0.5 + baseDirectionalEdge * lastDecay, 0.05, 0.95);
+      const lastPFall = 1 - lastPRise;
+      if (lastPRise < 0.5 + minEdgeRequired * 0.5) futureRiseClear = false;
+      if (lastPFall < 0.5 + minEdgeRequired * 0.5) futureFallClear = false;
+    }
 
     const riseTrend: TickTrendDir =
       this.prevPRise < 0 ? "flat" : pRise > this.prevPRise + 1e-6 ? "up" : pRise < this.prevPRise - 1e-6 ? "down" : "flat";
@@ -2897,6 +2948,8 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       gatesPass &&
       lorenzRiseOk &&
       priceClusteringOk &&
+      risePersistOk &&
+      futureRiseClear &&
       notOverstretched &&
       runDir === "UP" &&
       sweetSpotPriceRun &&
@@ -2905,10 +2958,12 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       momentumRise >= minMomentum &&
       momentumRise <= maxMomentum;
 
-      const fallSafe =
+    const fallSafe =
       gatesPass &&
       lorenzFallOk &&
       priceClusteringOk &&
+      fallPersistOk &&
+      futureFallClear &&
       notOverstretched &&
       runDir === "DOWN" &&
       sweetSpotFallRun &&
