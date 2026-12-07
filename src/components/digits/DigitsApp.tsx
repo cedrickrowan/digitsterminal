@@ -435,7 +435,7 @@ export default function DigitsApp() {
             setOpenEntry({ price: entryPrice, tick: totalTicksRef.current });
             setMatched(false);
             setSignals((prev) => [
-              ...prev.slice(-40),
+              ...prev.slice(-999),
               {
                 id: sigId,
                 ts: Date.now(),
@@ -526,8 +526,8 @@ export default function DigitsApp() {
     }, 120);
   }, []);
 
-  const pushSignal = useCallback((s: Signal) => {
-    setSignals((prev) => [...prev.slice(-40), s]);
+    const pushSignal = useCallback((s: Signal) => {
+    setSignals((prev) => [...prev.slice(-999), s]);
   }, []);
 
   /** Hard reset of every analysis buffer — used on symbol change so a new
@@ -673,6 +673,18 @@ export default function DigitsApp() {
         const wasZero = totalTicksRef.current === 0;
         totalTicksRef.current = Math.max(totalTicksRef.current, ring.length);
         if (wasZero) sessionStartTickRef.current = totalTicksRef.current;
+        // Resync after a disconnect/wake gap: void open simulated entries so they
+        // never settle against post-gap ticks.
+        if (!wasZero && pendingSimRef.current.length > 0) {
+          const voidIds = new Set(pendingSimRef.current.map((p) => p.id));
+          pendingSimRef.current = [];
+          setOpenEntry(null);
+          setSignals((prev) =>
+            prev.map((s) =>
+              voidIds.has(s.id) ? { ...s, entryPrice: undefined, reason: `${s.reason} · voided (resync gap)` } : s,
+            ),
+          );
+        }
         lastPriceRef.current = last;
         setLastPrice(last);
         // Reseed the worker's ring buffer to match the trimmed history.
@@ -1313,7 +1325,7 @@ export default function DigitsApp() {
             });
           }} 
           /> 
-       <SignalsLog signals={signals} />
+        <SignalsLog signals={signals.slice(-41)} />
         <SessionScorecard
           signals={signals}
           cfg={cfg}
