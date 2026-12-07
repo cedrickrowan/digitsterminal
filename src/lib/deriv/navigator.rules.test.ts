@@ -138,7 +138,7 @@ const rNoRtt = run(0, { ...allOff, multiHit: true }, thr, "R_100", NaN);
 check("missing RTT fails closed", !rNoRtt.latencyGatePassed && rNoRtt.alertDecision === "HOLD / UNSAFE LATENCY");
 
 // Delay=0, Jump=0, Duration=5, Max Contracts=5 settles at T+5,10,15,20,25 —
-// identical tick indices to Delay=0, Jump=4, Duration=1, Max Contracts=5.
+// identical tick indices to Delay=4, Jump=4, Duration=1, Max Contracts=5.
 const engDur5ZeroDelay = new DigitsEngine(25);
 const rDur5ZeroDelay = engDur5ZeroDelay.evaluateSnapshot(digits, prices, {
   price: prices[prices.length - 1],
@@ -165,7 +165,7 @@ const rDur1Jump4 = engDur1Jump4.evaluateSnapshot(digits, prices, {
   barrier: 4,
   predictDigit: 0,
   navRules: { ...allOff, multiHit: true },
-  navThresholds: { ...thr, entryDelayTicks: 0, botJumpTicks: 4, maxContracts: 5, multiHitPct: 0 },
+  navThresholds: { ...thr, entryDelayTicks: 4, botJumpTicks: 4, maxContracts: 5, multiHitPct: 0 },
 });
 check(
   "Delay=0, Jump=0, Duration=5 matches exact T+5,10,15,20,25 settlement schedule",
