@@ -283,7 +283,7 @@ const MARKETS: { key: Market; label: string }[] = [
               />
               <span className="w-32 text-muted-foreground">{r.label}</span>
               
-  {r.thr && (
+    {r.thr && (
     <input
       type="number"
       step={r.step ?? 0.5}
@@ -292,9 +292,9 @@ const MARKETS: { key: Market; label: string }[] = [
       className="w-16 rounded border border-input bg-background px-2 py-1 font-mono"
       value={cfg.navThresholds[r.thr]}
       onChange={(e) => {
-  if (e.target.value.trim() === "") return;
-  setNavThreshold("...", Number(e.target.value));
-}}
+        if (e.target.value.trim() === "") return;
+        setNavThreshold(r.thr!, Number(e.target.value));
+      }}
     />
    )}
    {r.thrMax && (
@@ -306,9 +306,9 @@ const MARKETS: { key: Market; label: string }[] = [
       className="w-16 rounded border border-input bg-background px-2 py-1 font-mono"
       value={cfg.navThresholds[r.thrMax]}
       onChange={(e) => {
-  if (e.target.value.trim() === "") return;
-  setNavThreshold("...", Number(e.target.value));
-}}
+        if (e.target.value.trim() === "") return;
+        setNavThreshold(r.thrMax!, Number(e.target.value));
+      }}
      />
      )}
               {r.suffix && <span className="text-muted-foreground">{r.suffix}</span>}
@@ -316,7 +316,7 @@ const MARKETS: { key: Market; label: string }[] = [
           ))}
         </div>
       </div>
-     {cfg.market === "differs" && (
+ {cfg.market === "differs" && (
   <div className="border-t border-border pt-2">
     <div className="mb-1 text-[10px] uppercase tracking-widest text-cyan">Differs Strategy Controls</div>
     <div className="grid grid-cols-3 gap-2">
@@ -330,9 +330,9 @@ const MARKETS: { key: Market; label: string }[] = [
           className="rounded border border-input bg-background px-2 py-1.5 font-mono"
           value={cfg.navThresholds.differsProbabilityCeilingPct}
           onChange={(e) => {
-  if (e.target.value.trim() === "") return;
-  setNavThreshold("...", Number(e.target.value));
-}}
+            if (e.target.value.trim() === "") return;
+            setNavThreshold("differsProbabilityCeilingPct", Number(e.target.value));
+          }}
         />
       </label>
       <label className="flex flex-col gap-1">
@@ -345,9 +345,9 @@ const MARKETS: { key: Market; label: string }[] = [
           className="rounded border border-input bg-background px-2 py-1.5 font-mono"
           value={cfg.navThresholds.differsColdGapMin}
           onChange={(e) => {
-  if (e.target.value.trim() === "") return;
-  setNavThreshold("...", Number(e.target.value));
-}}
+            if (e.target.value.trim() === "") return;
+            setNavThreshold("differsColdGapMin", Number(e.target.value));
+          }}
         />
       </label>
       <label className="flex flex-col gap-1">
@@ -360,16 +360,16 @@ const MARKETS: { key: Market; label: string }[] = [
           className="rounded border border-input bg-background px-2 py-1.5 font-mono"
           value={cfg.navThresholds.differsMaxBurst5 ?? 1}
           onChange={(e) => {
-  if (e.target.value.trim() === "") return;
-  setNavThreshold("...", Number(e.target.value));
-}}
+            if (e.target.value.trim() === "") return;
+            setNavThreshold("differsMaxBurst5", Number(e.target.value));
+          }}
         />
       </label>
     </div>
   </div>
 )}
 
-            {cfg.market === "overunder" && (
+       {cfg.market === "overunder" && (
         <div className="border-t border-border pt-2">
           <div className="mb-1 text-[10px] uppercase tracking-widest text-cyan">Over / Under Risk Controls</div>
           <div className="grid grid-cols-2 gap-2">
@@ -383,9 +383,9 @@ const MARKETS: { key: Market; label: string }[] = [
                 className="rounded border border-input bg-background px-2 py-1.5 font-mono"
                 value={cfg.navThresholds.deadZoneThresholdPct ?? 10}
                 onChange={(e) => {
-  if (e.target.value.trim() === "") return;
-  setNavThreshold("...", Number(e.target.value));
-}}
+                  if (e.target.value.trim() === "") return;
+                  setNavThreshold("deadZoneThresholdPct", Number(e.target.value));
+                }}
               />
             </label>
             <div className="flex flex-col justify-center text-[10px] text-muted-foreground">
@@ -465,14 +465,17 @@ const MARKETS: { key: Market; label: string }[] = [
               />
               <span>Require Session Edge ≥ (%)</span>
             </label>
-            <input
+           <input
               type="number"
               min={-50}
               max={100}
               step={0.5}
               className="w-16 rounded border border-border bg-input px-1 py-0.5 text-right font-mono text-[10px]"
               value={cfg.navThresholds.edgeGateMinPct ?? 0}
-              onChange={(e) => setNavThreshold("edgeGateMinPct", Number(e.target.value))}
+              onChange={(e) => {
+                if (e.target.value.trim() === "") return;
+                setNavThreshold("edgeGateMinPct", Number(e.target.value));
+              }}
             />
           </div>
       <div className="flex items-center gap-1 border-t border-border pt-2">
