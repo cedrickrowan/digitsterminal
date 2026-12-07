@@ -267,10 +267,15 @@ const MARKETS: { key: Market; label: string }[] = [
       </div>
 
       <div className="border-t border-border pt-2">
-        <div className="mb-1 text-[10px] uppercase tracking-widest text-cyan">
-          {cfg.market === "differs"
-            ? "Trigger rules · Differs (inverted AND · 19 rules)"
-            : "Trigger rules · Matches (strict AND · 19 rules)"}
+        <div className="mb-1 flex items-center justify-between">
+          <span className="text-[10px] uppercase tracking-widest text-cyan">
+            {cfg.market === "differs"
+              ? "Differs trigger rules (20 · strict AND)"
+              : cfg.market === "matches"
+                ? "Matches trigger rules (20 · strict AND)"
+                : "Rule checklist (Matches/Differs · O/U & E/O use Parity/Lorenz when checked)"}
+          </span>
+          <span className="text-[10px] text-muted-foreground">unchecked rules are ignored</span>
         </div>
 
         <div className="grid grid-cols-1 gap-1">
