@@ -1175,11 +1175,125 @@ export class DigitsEngine {
           else nxt[y] += p * t;
         }
       }
-      const tmp = cur;
+            const tmp = cur;
       cur = nxt;
       nxt = tmp;
     }
     return Math.min(1, Math.max(0, won));
+  }
+
+  /** Exact DP probability of >= requiredHits winning settlements across C1..Max Contracts
+   *  for any digit-set predicate (e.g., Even/Odd or Over/Under) at your exact
+   *  Entry Delay, Duration D, and Bot Jump stride. */
+  private computeSetHitCountProb(
+    startDigit: number,
+    isWin: (d: number) => boolean,
+    D: number,
+    requiredHits: number,
+    botJump: number,
+    entryDelay: number,
+    maxContracts: number,
+  ): number {
+    if (requiredHits <= 0) return 1.0;
+    const initialDelay = Math.max(0, entryDelay);
+    const rest = Math.max(0, botJump);
+    const contracts = Math.min(20, Math.max(1, Math.floor(maxContracts)));
+    if (contracts < requiredHits) return 0.0;
+
+    const totalSteps = initialDelay + D + (contracts - 1) * (rest + D);
+    const width = requiredHits + 1;
+    let cur = new Float64Array(10 * width);
+    let nxt = new Float64Array(10 * width);
+    cur[startDigit * width + 0] = 1.0;
+
+    for (let step = 1; step <= totalSteps; step++) {
+      nxt.fill(0);
+      const checkStep = step - initialDelay;
+      const isSettlement = checkStep > 0 && ((checkStep - 1) % (D + rest)) + 1 === D;
+      for (let x = 0; x < 10; x++) {
+        const rowOffset = x * 10;
+        for (let c = 0; c <= requiredHits; c++) {
+          const p = cur[x * width + c];
+          if (p === 0) continue;
+          for (let y = 0; y < 10; y++) {
+            const t = this.T1[rowOffset + y];
+            if (t === 0) continue;
+            const nc = isSettlement ? Math.min(requiredHits, c + (isWin(y) ? 1 : 0)) : c;
+            nxt[y * width + nc] += p * t;
+          }
+        }
+      }
+      const tmp = cur;
+      cur = nxt;
+      nxt = tmp;
+    }
+
+    let result = 0.0;
+    for (let x = 0; x < 10; x++) result += cur[x * width + requiredHits];
+    return Math.min(1.0, Math.max(0.0, result));
+  }
+
+  /** Exact DP probability of seeing >= runLength consecutive winning contract
+   *  settlements across C1..Max Contracts for any digit-set predicate. */
+  private computeSetRunAtLeastOnce(
+    startDigit: number,
+    isWin: (d: number) => boolean,
+    D: number,
+    runLength: number,
+    botJump: number,
+    entryDelay: number,
+    maxContracts: number,
+  ): number {
+    if (runLength <= 0) return 1.0;
+    const initialDelay = Math.max(0, entryDelay);
+    const rest = Math.max(0, botJump);
+    const contracts = Math.min(20, Math.max(1, Math.floor(maxContracts)));
+    if (contracts < runLength) return 0.0;
+
+    const totalSteps = initialDelay + D + (contracts - 1) * (rest + D);
+    const width = (runLength + 1) * 2;
+    let cur = new Float64Array(10 * width);
+    let nxt = new Float64Array(10 * width);
+    cur[startDigit * width + 0] = 1.0;
+
+    for (let step = 1; step <= totalSteps; step++) {
+      nxt.fill(0);
+      const checkStep = step - initialDelay;
+      const isSettlement = checkStep > 0 && ((checkStep - 1) % (D + rest)) + 1 === D;
+      for (let x = 0; x < 10; x++) {
+        const rowOffset = x * 10;
+        for (let r = 0; r <= runLength; r++) {
+          for (let seen = 0; seen <= 1; seen++) {
+            const p = cur[x * width + r * 2 + seen];
+            if (p === 0) continue;
+            for (let y = 0; y < 10; y++) {
+              const t = this.T1[rowOffset + y];
+              if (t === 0) continue;
+              let nr = r;
+              let nseen = seen;
+              if (isSettlement) {
+                if (isWin(y)) {
+                  nr = Math.min(runLength, r + 1);
+                  if (nr >= runLength) nseen = 1;
+                } else {
+                  nr = 0;
+                }
+              }
+              nxt[y * width + nr * 2 + nseen] += p * t;
+            }
+          }
+        }
+      }
+      const tmp = cur;
+      cur = nxt;
+      nxt = tmp;
+    }
+
+    let result = 0.0;
+    for (let x = 0; x < 10; x++) {
+      for (let r = 0; r <= runLength; r++) result += cur[x * width + r * 2 + 1];
+    }
+    return Math.min(1.0, Math.max(0.0, result));
   }
 
    /** Market-aware AMI between state X_t and X_{t+k} with exact Miller-Madow
@@ -1891,6 +2005,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const evenTripleOk = lastIsEven && parityTripleRun >= minWaveRun && parityTripleRun <= maxWaveRun;
     const oddTripleOk = !lastIsEven && parityTripleRun >= minWaveRun && parityTripleRun <= maxWaveRun;
     const evenOdd = this.computeParity(
+      currDigit,
       currOffset,
       freshPool,
       sessionEdgePass && lorenzStableOk,
@@ -1901,6 +2016,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       trendGateOn,
       settleStep,
       botJump,
+      entryDelay,
       D,
       totalContracts,
     );
@@ -2603,6 +2719,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
    *  (runsZScore <= 0), micro-window momentum, fresh parity balance, and
    *  the live Session Edge Gate. */
    private computeParity(
+    currDigit: number,
     currOffset: number,
     freshPool: number[] = [],
     sessionEdgePass: boolean = true,
@@ -2613,6 +2730,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     requireTickTrend: boolean = false,
     settleStep: number = 2,
     botJump: number = 3,
+    entryDelay: number = 1,
     D: number = 1,
     totalContracts: number = 1,
   ): ParityBlock {
@@ -2645,7 +2763,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const pEven = clamp(rawEven, 0.05, 0.95);
     const pOdd = 1.0 - pEven;
 
-    // Multi-Contract Stride Check across C1..Max Contracts (T+Delay+D, +Jump+D...)
+       // Multi-Contract Stride Check + Exact DP Multi-Hit (>=2) & Pair/Run Across C1..Max Contracts
     let futureEvenClear = true;
     let futureOddClear = true;
     if (totalContracts > 1) {
@@ -2658,6 +2776,24 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
         const cOdd = 1.0 - cEven;
         if (cEven < 0.5) futureEvenClear = false;
         if (cOdd < 0.5) futureOddClear = false;
+      }
+      // Exact DP multi-hit (>=2) and consecutive pair-run across scheduled contract settlements
+      const isEvenFn = (d: number) => d % 2 === 0;
+      const isOddFn = (d: number) => d % 2 === 1;
+      const fairMultiHit2 = 1 - Math.pow(0.5, totalContracts) * (1 + totalContracts);
+      const evenMulti2 = this.computeSetHitCountProb(currDigit, isEvenFn, D, 2, botJump, entryDelay, totalContracts);
+      const oddMulti2 = this.computeSetHitCountProb(currDigit, isOddFn, D, 2, botJump, entryDelay, totalContracts);
+      const evenPair = this.computeSetRunAtLeastOnce(currDigit, isEvenFn, D, 2, botJump, entryDelay, totalContracts);
+      const oddPair = this.computeSetRunAtLeastOnce(currDigit, isOddFn, D, 2, botJump, entryDelay, totalContracts);
+      const fairPair = this.computeSetRunAtLeastOnce(0, (d) => d < 5, 1, 2, 0, 0, totalContracts);
+      if (evenMulti2 < fairMultiHit2 || evenPair < fairPair) futureEvenClear = false;
+      if (oddMulti2 < fairMultiHit2 || oddPair < fairPair) futureOddClear = false;
+      if (totalContracts >= D && D >= 2) {
+        const evenConsecD = this.computeSetRunAtLeastOnce(currDigit, isEvenFn, D, D, botJump, entryDelay, totalContracts);
+        const oddConsecD = this.computeSetRunAtLeastOnce(currDigit, isOddFn, D, D, botJump, entryDelay, totalContracts);
+        const fairConsecD = Math.pow(0.5, D);
+        if (evenConsecD < fairConsecD) futureEvenClear = false;
+        if (oddConsecD < fairConsecD) futureOddClear = false;
       }
     }
 
