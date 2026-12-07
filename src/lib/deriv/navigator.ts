@@ -2338,6 +2338,43 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const zoneRunsZ = (zRuns - muZR) / (Math.sqrt(Math.max(0, varZR)) + 1e-6);
     const zoneClusteringOk = zoneRunsZ < 1.75;
 
+    // 1b. Trailing barrier-zone wave window (fair-scaled for asymmetric barriers 0..9)
+    let overRun = 0;
+    for (let i = N - 1; i >= 0; i--) {
+      if (this.buffer[i] > barrier) overRun++;
+      else break;
+    }
+    let underRun = 0;
+    for (let i = N - 1; i >= 0; i--) {
+      if (this.buffer[i] < barrier) underRun++;
+      else break;
+    }
+    const minOverWave = fairOver >= 0.4 ? Math.max(2, Math.min(4, D)) : 1;
+    const maxOverWave = fairOver >= 0.7 ? Math.max(10, D + 8) : Math.max(6, D + 4);
+    const minUnderWave = fairUnder >= 0.4 ? Math.max(2, Math.min(4, D)) : 1;
+    const maxUnderWave = fairUnder >= 0.7 ? Math.max(10, D + 8) : Math.max(6, D + 4);
+    const overWaveOk = overRun >= minOverWave && overRun <= maxOverWave;
+    const underWaveOk = underRun >= minUnderWave && underRun <= maxUnderWave;
+
+    // 1c. Horizon-aligned barrier-zone persistence across Entry Delay + Duration (settleStep)
+    const persistLag = Math.max(1, Math.min(settleStep, Math.floor(N / 4)));
+    let ooZoneTrans = 0, oZoneTotal = 0, uuZoneTrans = 0, uZoneTotal = 0;
+    for (let i = 0; i < N - persistLag; i++) {
+      const a = this.buffer[i];
+      const b = this.buffer[i + persistLag];
+      if (a > barrier) {
+        oZoneTotal++;
+        if (b > barrier) ooZoneTrans++;
+      } else if (a < barrier) {
+        uZoneTotal++;
+        if (b < barrier) uuZoneTrans++;
+      }
+    }
+    const pOverPersist = oZoneTotal >= 4 ? ooZoneTrans / oZoneTotal : fairOver;
+    const pUnderPersist = uZoneTotal >= 4 ? uuZoneTrans / uZoneTotal : fairUnder;
+    const overPersistOk = pOverPersist >= Math.min(0.95, fairOver + 0.01);
+    const underPersistOk = pUnderPersist >= Math.min(0.95, fairUnder + 0.01);
+
     // 2. Exact Lookback-driven edge & micro-pulse momentum band
     const activeLookback = Math.max(3, this.bufferSize);
     const activePulse = Math.max(3, microN);
@@ -2345,10 +2382,11 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const minMomentum = clamp(0.08 / Math.sqrt(activePulse), 0.008, 0.03);
     const maxMomentum = clamp(1.45 / Math.sqrt(activePulse), 0.08, 0.35);
 
-    // Always honor your O/U threshold % input when set above the fair barrier probability
-    const userFloor = Number.isFinite(ouTargetPct) ? clamp(ouTargetPct! / 100, 0.05, 0.98) : 0;
-    const requiredOverProb = Math.max(fairOver + minEdgeRequired, userFloor > fairOver ? userFloor : 0);
-    const requiredUnderProb = Math.max(fairUnder + minEdgeRequired, userFloor > fairUnder ? userFloor : 0);
+    // Fair-scaled edge from your O/U confluence % input (e.g. 55% => +5.0% above fair chance on every barrier 0..9)
+    const userEdge = Number.isFinite(ouTargetPct) ? Math.max(0, (ouTargetPct! - 50) / 100) : 0;
+    const activeEdge = Math.max(minEdgeRequired, userEdge);
+    const requiredOverProb = Math.min(0.98, fairOver + activeEdge);
+    const requiredUnderProb = Math.min(0.98, fairUnder + activeEdge);
 
     const tieLimit = deadZoneLimit;
     let tieBlocked = pTie >= tieLimit;
@@ -2369,8 +2407,8 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
           if (d > barrier) cOver += TStep[currOffset + d];
           else if (d < barrier) cUnder += TStep[currOffset + d];
         }
-        if (cOver < fairOver) futureOverClear = false;
-        if (cUnder < fairUnder) futureUnderClear = false;
+        if (cOver < fairOver + activeEdge * 0.5) futureOverClear = false;
+        if (cUnder < fairUnder + activeEdge * 0.5) futureUnderClear = false;
       }
     }
 
@@ -2411,6 +2449,8 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       sessionEdgePass &&
       !tieBlocked &&
       zoneClusteringOk &&
+      overWaveOk &&
+      overPersistOk &&
       futureOverClear &&
       overParityOk &&
       overRising &&
@@ -2423,6 +2463,8 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       sessionEdgePass &&
       !tieBlocked &&
       zoneClusteringOk &&
+      underWaveOk &&
+      underPersistOk &&
       futureUnderClear &&
       underParityOk &&
       underRising &&
