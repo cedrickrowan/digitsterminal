@@ -1925,18 +1925,30 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const targetDigit = clamp(Math.round(input.predictDigit ?? 0), 0, 9);
     
     const isTargetEven = targetDigit % 2 === 0;
-    const isMacroEvenDominant = evenOdd ? evenOdd.pEven > evenOdd.pOdd : true;
-    const parityMatch = isTargetEven === isMacroEvenDominant;
+    const parityEdge = evenOdd ? (isTargetEven ? evenOdd.pEven - 0.5 : evenOdd.pOdd - 0.5) : 0;
+    const parityMultiEdge = isTargetEven ? multiEvenAvg - 0.5 : (1 - multiEvenAvg) - 0.5;
+    const parityMatch = !!evenOdd && parityEdge >= 0.015 && (totalContracts <= 1 || parityMultiEdge > 0);
 
-    const isTargetHigh = targetDigit >= 5;
-    const isMacroHighDominant = overUnder ? overUnder.pOver > overUnder.pUnder : true;
-    const zoneMatch = isTargetHigh === isMacroHighDominant;
+    const fairOverBarrier = (9 - barrier) / 10;
+    const fairUnderBarrier = barrier / 10;
+    const targetOnBarrier = targetDigit === barrier;
+    const targetIsOver = targetDigit > barrier;
+    const zoneEdge = overUnder
+      ? targetOnBarrier
+        ? -1
+        : targetIsOver
+          ? overUnder.pOver - fairOverBarrier
+          : overUnder.pUnder - fairUnderBarrier
+      : 0;
+    const zoneMultiEdge = targetIsOver ? multiOverAvg - fairOverBarrier : multiUnderAvg - fairUnderBarrier;
+    const zoneMatch =
+      !!overUnder &&
+      !overUnder.deadZone &&
+      !targetOnBarrier &&
+      zoneEdge >= 0.015 &&
+      (totalContracts <= 1 || zoneMultiEdge > 0);
 
-    // Confluence passes if target aligns with dominant macro waves OR macro is flat (within 4% noise)
-    const parityIsFlat = evenOdd ? Math.abs(evenOdd.pEven - evenOdd.pOdd) < 0.04 : true;
-    const zoneIsFlat = overUnder ? Math.abs(overUnder.pOver - overUnder.pUnder) < 0.04 : true;
-    
-    const macroConfluencePass = (parityMatch || parityIsFlat) && (zoneMatch || zoneIsFlat);
+    const macroConfluencePass = parityMatch && zoneMatch;
 
     // 8d. Bias-corrected Shannon Entropy Z-score over the buffer
     let shannonH = 0;
@@ -2029,18 +2041,24 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       totalContracts,
     );
       
-    // Push master confluence feedback into your panel UI list (inverted for Differs)
-    const macroOppPass = (!parityMatch || parityIsFlat) && (!zoneMatch || zoneIsFlat);
+       // Push master confluence feedback into your panel UI list (inverted for Differs)
+    const macroOppPass =
+      (!overUnder?.deadZone) &&
+      (parityEdge <= -0.015 || zoneEdge <= -0.015 || (targetOnBarrier && !overUnder?.deadZone));
     navRuleHits.push({
       rule: "macroConfluence",
       label: NAV_RULE_LABELS.macroConfluence,
       enabled: !!input.navRules?.macroConfluence,
       pass: market === "differs" ? macroOppPass : macroConfluencePass,
       detail: market === "differs"
-        ? `Against Parity:${!parityMatch || parityIsFlat ? "✓" : "✗"} Zone:${!zoneMatch || zoneIsFlat ? "✓" : "✗"} (Differs ${targetDigit})`
-        : `Parity:${parityMatch ? "✓" : "✗"} Zone:${zoneMatch ? "✓" : "✗"} (Target ${targetDigit})`,
+        ? `Opp Parity:${parityEdge <= -0.015 ? "✓" : "·"} Zone(B${barrier}):${zoneEdge <= -0.015 ? "✓" : "·"}`
+        : overUnder?.deadZone
+          ? `Blocked: Dead Zone on Barrier ${barrier}`
+          : targetOnBarrier
+            ? `Blocked: Target ${targetDigit} = Barrier ${barrier}`
+            : `Parity:${parityMatch ? `+${(parityEdge * 100).toFixed(1)}%` : "✗"} · ${targetIsOver ? `O${barrier}` : `U${barrier}`}:${zoneMatch ? `+${(zoneEdge * 100).toFixed(1)}%` : "✗"}`,
     });
-
+      
     const matchesReady =
       navRulesEnabled &&
       input.market === "matches" &&
