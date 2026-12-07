@@ -45,7 +45,6 @@ const allOff: NavRuleToggles = {
   hurstFilter: false,
   macroConfluence: false,
   lorenzStable: false,
-  differsDecay: false,
 };
 
 const thr: NavThresholds = {
