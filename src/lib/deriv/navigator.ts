@@ -2579,43 +2579,24 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const tieLimit = deadZoneLimit;
     let tieBlocked = pTie >= tieLimit;
 
-        // Multi-Contract Stride Check + Exact DP Multi-Hit (>=2) & Pair/Run Across C1..Max Contracts
-    let futureEvenClear = true;
-    let futureOddClear = true;
+    // 3. Multi-Contract Stride Check across C1..Max Contracts (T+Delay+D, +Jump+D...)
+    let futureOverClear = true;
+    let futureUnderClear = true;
     if (totalContracts > 1) {
       const TStep = new Float64Array(100);
       for (let c = 1; c < totalContracts; c++) {
         const cStep = settleStep + c * (botJump + D);
         this.matPower10x10(this.T1, cStep, TStep);
-        let cEven = 0.0;
-        for (let d = 0; d < 10; d += 2) cEven += TStep[currOffset + d];
-        const cOdd = 1.0 - cEven;
-        if (cEven < 0.5) futureEvenClear = false;
-        if (cOdd < 0.5) futureOddClear = false;
-      }
-      // Exact DP multi-hit (>=2) and consecutive pair-run across scheduled contract settlements
-      const isEvenFn = (d: number) => d % 2 === 0;
-      const isOddFn = (d: number) => d % 2 === 1;
-      const fairMultiHit2 = 1 - Math.pow(0.5, totalContracts) * (1 + totalContracts);
-      const evenMulti2 = this.computeSetHitCountProb(currDigit, isEvenFn, D, 2, botJump, entryDelay, totalContracts);
-      const oddMulti2 = this.computeSetHitCountProb(currDigit, isOddFn, D, 2, botJump, entryDelay, totalContracts);
-      const evenPair = this.computeSetRunAtLeastOnce(currDigit, isEvenFn, D, 2, botJump, entryDelay, totalContracts);
-      const oddPair = this.computeSetRunAtLeastOnce(currDigit, isOddFn, D, 2, botJump, entryDelay, totalContracts);
-      let fibA = 1, fibB = 2;
-      for (let i = 2; i <= totalContracts; i++) {
-        const tmp = fibA + fibB;
-        fibA = fibB;
-        fibB = tmp;
-      }
-      const fairPair = 1 - fibB / Math.pow(2, totalContracts);
-      if (evenMulti2 < fairMultiHit2 || evenPair < fairPair) futureEvenClear = false;
-      if (oddMulti2 < fairMultiHit2 || oddPair < fairPair) futureOddClear = false;
-      if (totalContracts >= D && D >= 2) {
-        const evenConsecD = this.computeSetRunAtLeastOnce(currDigit, isEvenFn, D, D, botJump, entryDelay, totalContracts);
-        const oddConsecD = this.computeSetRunAtLeastOnce(currDigit, isOddFn, D, D, botJump, entryDelay, totalContracts);
-        const fairConsecD = Math.pow(0.5, D);
-        if (evenConsecD < fairConsecD) futureEvenClear = false;
-        if (oddConsecD < fairConsecD) futureOddClear = false;
+        const cTie = TStep[currOffset + barrier];
+        if (cTie >= tieLimit) tieBlocked = true;
+        let cOver = 0.0;
+        let cUnder = 0.0;
+        for (let d = 0; d < 10; d++) {
+          if (d > barrier) cOver += TStep[currOffset + d];
+          else if (d < barrier) cUnder += TStep[currOffset + d];
+        }
+        if (cOver < fairOver + activeEdge * 0.5) futureOverClear = false;
+        if (cUnder < fairUnder + activeEdge * 0.5) futureUnderClear = false;
       }
     }
 
@@ -2804,7 +2785,13 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       const oddMulti2 = this.computeSetHitCountProb(currDigit, isOddFn, D, 2, botJump, entryDelay, totalContracts);
       const evenPair = this.computeSetRunAtLeastOnce(currDigit, isEvenFn, D, 2, botJump, entryDelay, totalContracts);
       const oddPair = this.computeSetRunAtLeastOnce(currDigit, isOddFn, D, 2, botJump, entryDelay, totalContracts);
-      const fairPair = this.computeSetRunAtLeastOnce(0, (d) => d < 5, 1, 2, 0, 0, totalContracts);
+      let fibA = 1, fibB = 2;
+      for (let i = 2; i <= totalContracts; i++) {
+        const tmp = fibA + fibB;
+        fibA = fibB;
+        fibB = tmp;
+      }
+      const fairPair = 1 - fibB / Math.pow(2, totalContracts);
       if (evenMulti2 < fairMultiHit2 || evenPair < fairPair) futureEvenClear = false;
       if (oddMulti2 < fairMultiHit2 || oddPair < fairPair) futureOddClear = false;
       if (totalContracts >= D && D >= 2) {
