@@ -144,6 +144,7 @@ export default function DigitsApp() {
     entryTick: number;
     entryLocked: boolean;
     duration: number;
+    contractIndex: number;
     checkTicks: number[];
     predicted: number;
     entryPrice: number;
@@ -423,6 +424,7 @@ export default function DigitsApp() {
               entryTick,
               entryLocked: entryDelay === 0,
               duration: dur,
+              contractIndex: 1,
               checkTicks,
               predicted: nav!.navTargetDigit,
               entryPrice,
@@ -562,7 +564,7 @@ export default function DigitsApp() {
   
     const resolveSims = useCallback((tickDigit: number, tickPrice: number, tickIdx: number) => {
     const remaining: typeof pendingSimRef.current = [];
-    const resolved: Array<{ id: number; result: "win" | "loss"; digit: number; exitPrice: number; exitTick: number }> = [];
+    const resolved: Array<{ id: number; result: "win" | "loss"; winContract?: number; digit: number; exitPrice: number; exitTick: number }> = [];
     const lockedEntries: Array<{ id: number; entryPrice: number; entryTick: number }> = [];
 
     for (const item of pendingSimRef.current) {
@@ -588,9 +590,16 @@ export default function DigitsApp() {
           hit = tickDigit === p.predicted;
         }
 
-       const restTicks = p.checkTicks.slice(1);
+        const restTicks = p.checkTicks.slice(1);
         if (hit) {
-          resolved.push({ id: p.id, result: "win", digit: tickDigit, exitPrice: tickPrice, exitTick: tickIdx });
+          resolved.push({
+            id: p.id,
+            result: "win",
+            winContract: p.contractIndex,
+            digit: tickDigit,
+            exitPrice: tickPrice,
+            exitTick: tickIdx,
+          });
           setMatched(true);
           setOpenEntry(null);
         } else if (restTicks.length === 0) {
@@ -600,6 +609,7 @@ export default function DigitsApp() {
           const nextEntryTick = restTicks[0] - p.duration;
           remaining.push({
             ...p,
+            contractIndex: p.contractIndex + 1,
             entryTick: nextEntryTick,
             entryLocked: tickIdx >= nextEntryTick,
             entryPrice: tickIdx >= nextEntryTick ? tickPrice : p.entryPrice,
@@ -619,7 +629,14 @@ export default function DigitsApp() {
           const r = resolved.find((x) => x.id === s.id);
           let next = locked ? { ...s, entryPrice: locked.entryPrice, entryTick: locked.entryTick } : s;
           if (r) {
-            next = { ...next, resolvedDigit: r.digit, exitPrice: r.exitPrice, exitTick: r.exitTick, result: r.result };
+            next = {
+              ...next,
+              resolvedDigit: r.digit,
+              exitPrice: r.exitPrice,
+              exitTick: r.exitTick,
+              result: r.result,
+              winContract: r.winContract,
+            };
           }
           return next;
         }),
