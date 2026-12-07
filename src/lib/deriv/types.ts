@@ -114,6 +114,8 @@ export interface Signal {
   exitTick?: number;
   resolvedDigit?: number;
   result?: "win" | "loss";
+  /** 1-based contract run index (C1, C2, C3... up to Max Contracts) on which a win settled. */
+  winContract?: number;
   /** Engine-expected probability at signal time (scorecard baseline). */
   expected?: number;
   mode: Mode;
