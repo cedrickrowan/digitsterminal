@@ -1118,13 +1118,52 @@ export class DigitsEngine {
       next = tmp;
     }
 
-    let result = 0.0;
+   let result = 0.0;
     for (let x = 0; x < 10; x++) {
       for (let r = 0; r <= runLength; r++) {
         result += current[x * width + r * 2 + 1];
       }
     }
     return Math.min(1.0, Math.max(0.0, result));
+  }
+
+  /** Exact P(>=1 winning contract across C1..Max Contracts) for any digit-set
+   *  market, absorbing at the first win exactly like resolveSims grades it. */
+  private computeSetAtLeastOnce(
+    startDigit: number,
+    isWin: (d: number) => boolean,
+    D: number,
+    botJump: number,
+    entryDelay: number,
+    maxContracts: number,
+  ): number {
+    const initialDelay = Math.max(0, entryDelay);
+    const rest = Math.max(0, botJump);
+    const contracts = Math.min(20, Math.max(1, Math.floor(maxContracts)));
+    const totalSteps = initialDelay + D + (contracts - 1) * (rest + D);
+    let cur = new Float64Array(10);
+    let nxt = new Float64Array(10);
+    cur[startDigit] = 1;
+    let won = 0;
+    for (let step = 1; step <= totalSteps; step++) {
+      nxt.fill(0);
+      const checkStep = step - initialDelay;
+      const isSettlement = checkStep > 0 && ((checkStep - 1) % (D + rest)) + 1 === D;
+      for (let x = 0; x < 10; x++) {
+        const p = cur[x];
+        if (p === 0) continue;
+        for (let y = 0; y < 10; y++) {
+          const t = this.T1[x * 10 + y];
+          if (t === 0) continue;
+          if (isSettlement && isWin(y)) won += p * t;
+          else nxt[y] += p * t;
+        }
+      }
+      const tmp = cur;
+      cur = nxt;
+      nxt = tmp;
+    }
+    return Math.min(1, Math.max(0, won));
   }
 
    /** Market-aware AMI between state X_t and X_{t+k} with exact Miller-Madow
@@ -1994,51 +2033,44 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       marketEdge = trueLandingProb - 0.10; // Edge over the 10% uniform random floor
       marketScore = Math.max(0, marketEdge);
     }
-   let marketMultiContractProb = marketRecProb;
+    let marketMultiContractProb = marketRecProb;
     if (market === "matches") {
       marketMultiContractProb = digitMetrics[targetDigit].atLeastOneHitProb;
     } else if (totalContracts > 1) {
       if (market === "differs") {
-        let missProd = 1.0;
-        for (const cp of contractProbs) {
-          const pWin = Math.max(0, Math.min(1, 1 - cp.prob));
-          missProd *= 1 - pWin;
-        }
-        marketMultiContractProb = 1 - missProd;
+        marketMultiContractProb = this.computeSetAtLeastOnce(
+          currDigit,
+          (y) => y !== targetDigit,
+          D,
+          botJump,
+          entryDelay,
+          totalContracts,
+        );
       } else if (market === "evenodd" && evenOdd && evenOdd.rec !== "HOLD") {
         const wantEven = evenOdd.rec === "EVEN";
-        let missProd = 1.0;
-        const TStep = new Float64Array(100);
-        for (let c = 0; c < totalContracts; c++) {
-          const cStep = settleStep + c * (botJump + D);
-          if (c === 0) TStep.set(this.TSettle);
-          else this.matPower10x10(this.T1, cStep, TStep);
-          let pSide = 0.0;
-          for (let d = 0; d < 10; d++) {
-            if ((d % 2 === 0) === wantEven) pSide += TStep[currOffset + d];
-          }
-          missProd *= 1 - Math.max(0, Math.min(1, pSide));
-        }
-        marketMultiContractProb = 1 - missProd;
+        marketMultiContractProb = this.computeSetAtLeastOnce(
+          currDigit,
+          (y) => (y % 2 === 0) === wantEven,
+          D,
+          botJump,
+          entryDelay,
+          totalContracts,
+        );
       } else if (market === "overunder" && overUnder && overUnder.rec !== "HOLD") {
         const wantOver = overUnder.rec === "OVER";
-        let missProd = 1.0;
-        const TStep = new Float64Array(100);
-        for (let c = 0; c < totalContracts; c++) {
-          const cStep = settleStep + c * (botJump + D);
-          if (c === 0) TStep.set(this.TSettle);
-          else this.matPower10x10(this.T1, cStep, TStep);
-          let pSide = 0.0;
-          for (let d = 0; d < 10; d++) {
-            if (wantOver ? d > barrier : d < barrier) pSide += TStep[currOffset + d];
-          }
-          missProd *= 1 - Math.max(0, Math.min(1, pSide));
-        }
-        marketMultiContractProb = 1 - missProd;
+        marketMultiContractProb = this.computeSetAtLeastOnce(
+          currDigit,
+          (y) => (wantOver ? y > barrier : y < barrier),
+          D,
+          botJump,
+          entryDelay,
+          totalContracts,
+        );
       } else {
         marketMultiContractProb = 1 - Math.pow(Math.max(0, Math.min(1, 1 - marketRecProb)), totalContracts);
       }
     }
+        
         // 9. Alert decision — dual ping gates + market-aware probability floors.
     let alertDecision: EngineResult["alertDecision"] = "HOLD / NO SIGNAL";
 
@@ -2314,7 +2346,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const requiredOverProb = Math.max(fairOver + minEdgeRequired, userFloor > fairOver ? userFloor : 0);
     const requiredUnderProb = Math.max(fairUnder + minEdgeRequired, userFloor > fairUnder ? userFloor : 0);
 
-    const tieLimit = barrier === 0 || barrier === 9 ? Math.max(deadZoneLimit, 0.15) : deadZoneLimit;
+    const tieLimit = deadZoneLimit;
     let tieBlocked = pTie >= tieLimit;
 
     // 3. Multi-Contract Stride Check across C1..Max Contracts (T+Delay+D, +Jump+D...)
