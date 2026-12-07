@@ -2783,6 +2783,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       const oddAtLeastOne = this.computeSetAtLeastOnce(currDigit, (d) => d % 2 === 1, D, botJump, entryDelay, totalContracts);
       if (evenAtLeastOne <= fairAtLeastOne) futureEvenClear = false;
       if (oddAtLeastOne <= fairAtLeastOne) futureOddClear = false;
+    }
 
     // Exact Lookback-driven edge & micro-pulse momentum band (aligned with Over/Under)
     const activeLookback = Math.max(3, this.bufferSize);
