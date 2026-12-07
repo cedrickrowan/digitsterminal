@@ -37,9 +37,7 @@ export interface NavRuleToggles {
   hurstFilter: boolean;
   /** Master Confluence Gate: target digit parity & zone must align with macro waves. */
   macroConfluence: boolean;
-  /** Lorenz Attractor Wing Stability: pauses signals on chaotic x=0 wing-flip ticks. */
-  lorenzStable: boolean;
-  differsDecay?: boolean;
+ lorenzStable: boolean;
 }
 
 /** Percent thresholds for the unified trigger rules. */
@@ -81,7 +79,8 @@ export interface AppConfig {
   predictDigit: number;
   duration: number;
   stake: number;
-  lookback: number; // any multiple of 3, 3..900 (see snapLookback)
+   /** Rolling lookback window in ticks (2..5000). */
+  lookback: number;
   latencyOffsetMs: number;
   mode: Mode;
   market: Market;
@@ -174,9 +173,8 @@ export const DEFAULT_CONFIG: AppConfig = {
     hurstFilter: false,
     macroConfluence: false,
     lorenzStable: false,
-    differsDecay: false,
-  },
-  
+};
+
   navThresholds: {
     // Legacy 7
     triggerEnsembleAbove: 22,
