@@ -104,18 +104,40 @@ function SessionScorecardImpl({ signals, cfg, sessionTicks, onResetSession }: Pr
           no settled simulated entries yet
         </div>
       ) : (
-        <div className="grid grid-cols-2 gap-x-4 gap-y-0.5">
-          <Row label="Wins" value={`${wins}`} tone="good" />
-          <Row label="Losses" value={`${losses}`} tone="bad" />
-          <Row label="Realized hit rate" value={`${(realized * 100).toFixed(1)}%`} />
-          <Row label="Expected (avg)" value={`${(expected * 100).toFixed(1)}%`} />
-          <Row
-            label="Edge vs expected"
-            value={`${edge >= 0 ? "+" : ""}${(edge * 100).toFixed(1)}%`}
-            tone={edge >= 0 ? "good" : "bad"}
-          />
-          <Row label="Open entries" value={`${signals.filter((s) => s.result === undefined && s.entryPrice !== undefined).length}`} />
-        </div>
+        <>
+          <div className="grid grid-cols-2 gap-x-4 gap-y-0.5">
+            <Row label="Wins" value={`${wins}`} tone="good" />
+            <Row label="Losses" value={`${losses}`} tone="bad" />
+            <Row label="Realized hit rate" value={`${(realized * 100).toFixed(1)}%`} />
+            <Row label="Expected (avg)" value={`${(expected * 100).toFixed(1)}%`} />
+            <Row
+              label="Edge vs expected"
+              value={`${edge >= 0 ? "+" : ""}${(edge * 100).toFixed(1)}%`}
+              tone={edge >= 0 ? "good" : "bad"}
+            />
+            <Row label="Open entries" value={`${signals.filter((s) => s.result === undefined && s.entryPrice !== undefined).length}`} />
+          </div>
+          {wins > 0 && (() => {
+            const counts = new Map<number, number>();
+            for (const s of resolved) {
+              if (s.result === "win") {
+                const c = s.winContract ?? 1;
+                counts.set(c, (counts.get(c) ?? 0) + 1);
+              }
+            }
+            const maxSlot = Math.max(runs, ...Array.from(counts.keys()));
+            const slots: string[] = [];
+            for (let c = 1; c <= maxSlot; c++) {
+              slots.push(`C${c}:${counts.get(c) ?? 0}`);
+            }
+            return (
+              <div className="mt-1.5 flex items-center justify-between gap-2 border-t border-border pt-1 font-mono text-[10px]">
+                <span className="shrink-0 text-muted-foreground">Wins by contract</span>
+                <span className="text-right text-success tabular-nums">{slots.join(" · ")}</span>
+              </div>
+            );
+          })()}
+        </>
       )}
     </div>
   );
