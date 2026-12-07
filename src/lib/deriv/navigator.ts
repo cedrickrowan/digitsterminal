@@ -1868,8 +1868,12 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       if ((this.buffer[i] % 2 === 0) === lastIsEven) parityTripleRun++;
       else break;
     }
-    const evenTripleOk = lastIsEven && parityTripleRun >= 3 && parityTripleRun <= 6;
-    const oddTripleOk = !lastIsEven && parityTripleRun >= 3 && parityTripleRun <= 6;
+    // Scale minimum parity cluster length to selected Duration D:
+    // supports 2-tick blocks (EE/OO), 3-tick blocks (EEE/OOO), and D-tick waves
+    const minWaveRun = Math.max(2, Math.min(4, D));
+    const maxWaveRun = Math.max(6, D + 4);
+    const evenTripleOk = lastIsEven && parityTripleRun >= minWaveRun && parityTripleRun <= maxWaveRun;
+    const oddTripleOk = !lastIsEven && parityTripleRun >= minWaveRun && parityTripleRun <= maxWaveRun;
     const evenOdd = this.computeParity(
       currOffset,
       freshPool,
@@ -2557,11 +2561,12 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     // Pair/streak clustering gate: blocks choppy E-O-E-O alternation
     const pairClusteringActive = runsZScore <= 0.5;
 
-    // Direct 2-state Parity Markov Persistence: P(Even -> Even) and P(Odd -> Odd)
+    // Horizon-aligned 2-state Parity Persistence across your exact Entry Delay + Duration (settleStep)
+    const persistLag = Math.max(1, Math.min(settleStep, Math.floor(N / 4)));
     let eeTrans = 0, eTotal = 0, ooTrans = 0, oTotal = 0;
-    for (let i = 0; i < N - 1; i++) {
+    for (let i = 0; i < N - persistLag; i++) {
       const aEven = this.buffer[i] % 2 === 0;
-      const bEven = this.buffer[i + 1] % 2 === 0;
+      const bEven = this.buffer[i + persistLag] % 2 === 0;
       if (aEven) {
         eTotal++;
         if (bEven) eeTrans++;
@@ -2572,8 +2577,8 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     }
     const pEvenPersist = eTotal >= 4 ? eeTrans / eTotal : 0.5;
     const pOddPersist = oTotal >= 4 ? ooTrans / oTotal : 0.5;
-    const evenPersistOk = pEvenPersist >= 0.52;
-    const oddPersistOk = pOddPersist >= 0.52;
+    const evenPersistOk = pEvenPersist >= 0.51;
+    const oddPersistOk = pOddPersist >= 0.51;
 
     // Strict tick-over-tick rising slope gate:
     // Only triggers when the predicted parity side's percentage is actively increasing on this tick
