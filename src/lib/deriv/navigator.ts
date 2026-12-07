@@ -231,7 +231,6 @@ export const NAV_RULE_LABELS: Record<keyof NavRuleToggles, string> = {
   hurstFilter: "Hurst Non-Random (H)",
   macroConfluence: "Macro Confluence Gate",
   lorenzStable: "Lorenz Wing Stable",
-  differsDecay: "Differs decay",
 };
 
 /** Fallback thresholds when the caller supplies none (percent). */
@@ -568,14 +567,16 @@ hits.push({
       : "no parity block",
   });
 
-  // 13. Over/Under barrier confluence (Matches: favors target on C1 AND multi-contract avg > fair; Differs: goes against target)
+    // 13. Over/Under barrier confluence (unified fair-scaled edge semantics across all modes + C1..Max Contracts)
   let barrierPass = false;
   let barrierDetail = "no O/U block";
   let barrierProb = 0;
-  const barrierThr = t.barrierPct / 100;
+  const ouEdgeReq = Math.max(0, ((t.barrierPct ?? 55) - 50) / 100);
   if (ou) {
     const fairOverZone = (9 - ou.barrier) / 10;
     const fairUnderZone = ou.barrier / 10;
+    const reqOverZone = Math.min(0.98, fairOverZone + ouEdgeReq);
+    const reqUnderZone = Math.min(0.98, fairUnderZone + ouEdgeReq);
     const multiOverOk = totalContracts <= 1 || multiOverAvg > fairOverZone;
     const multiUnderOk = totalContracts <= 1 || multiUnderAvg > fairUnderZone;
     if (isDiffers) {
@@ -586,46 +587,46 @@ hits.push({
       } else if (ou.deadZone) {
         barrierDetail = `dead zone P(tie) ${pctOf(ou.pTie)} ≥ ${t.deadZoneThresholdPct ?? 10}%`;
       } else if (target > ou.barrier) {
-        barrierPass = ou.pUnder >= barrierThr && multiUnderOk;
+        barrierPass = ou.pUnder >= reqUnderZone && multiUnderOk;
         barrierProb = ou.pUnder;
         barrierDetail = totalContracts > 1
-          ? `UNDER ${pctOf(ou.pUnder)} ≥ ${t.barrierPct}% · ${totalContracts}C avg ${pctOf(multiUnderAvg)} (against >${ou.barrier})`
-          : `UNDER ${pctOf(ou.pUnder)} ≥ ${t.barrierPct}% (against >${ou.barrier})`;
+          ? `UNDER ${pctOf(ou.pUnder)} ≥ ${(reqUnderZone * 100).toFixed(1)}% · ${totalContracts}C avg ${pctOf(multiUnderAvg)} (against >${ou.barrier})`
+          : `UNDER ${pctOf(ou.pUnder)} ≥ ${(reqUnderZone * 100).toFixed(1)}% (against >${ou.barrier})`;
       } else {
-        barrierPass = ou.pOver >= barrierThr && multiOverOk;
+        barrierPass = ou.pOver >= reqOverZone && multiOverOk;
         barrierProb = ou.pOver;
         barrierDetail = totalContracts > 1
-          ? `OVER ${pctOf(ou.pOver)} ≥ ${t.barrierPct}% · ${totalContracts}C avg ${pctOf(multiOverAvg)} (against <${ou.barrier})`
-          : `OVER ${pctOf(ou.pOver)} ≥ ${t.barrierPct}% (against <${ou.barrier})`;
+          ? `OVER ${pctOf(ou.pOver)} ≥ ${(reqOverZone * 100).toFixed(1)}% · ${totalContracts}C avg ${pctOf(multiOverAvg)} (against <${ou.barrier})`
+          : `OVER ${pctOf(ou.pOver)} ≥ ${(reqOverZone * 100).toFixed(1)}% (against <${ou.barrier})`;
       }
     } else {
       if (ou.barrier === 0) {
-        barrierPass = target > 0 && !ou.deadZone && ou.pOver >= barrierThr && multiOverOk;
+        barrierPass = target > 0 && !ou.deadZone && ou.pOver >= reqOverZone && multiOverOk;
         barrierProb = ou.pOver;
-        barrierDetail = `OVER 0 ${pctOf(ou.pOver)} · ${totalContracts}C avg ${pctOf(multiOverAvg)}`;
+        barrierDetail = `OVER 0 ${pctOf(ou.pOver)} ≥ ${(reqOverZone * 100).toFixed(1)}% · ${totalContracts}C avg ${pctOf(multiOverAvg)}`;
       } else if (ou.barrier === 9) {
-        barrierPass = target < 9 && !ou.deadZone && ou.pUnder >= barrierThr && multiUnderOk;
+        barrierPass = target < 9 && !ou.deadZone && ou.pUnder >= reqUnderZone && multiUnderOk;
         barrierProb = ou.pUnder;
-        barrierDetail = `UNDER 9 ${pctOf(ou.pUnder)} · ${totalContracts}C avg ${pctOf(multiUnderAvg)}`;
+        barrierDetail = `UNDER 9 ${pctOf(ou.pUnder)} ≥ ${(reqUnderZone * 100).toFixed(1)}% · ${totalContracts}C avg ${pctOf(multiUnderAvg)}`;
       } else if (target === ou.barrier) {
         barrierDetail = `digit = barrier ${ou.barrier} · tie zone`;
       } else if (ou.deadZone) {
         barrierDetail = `dead zone P(tie) ${pctOf(ou.pTie)} ≥ ${t.deadZoneThresholdPct ?? 10}%`;
       } else if (target > ou.barrier) {
-        barrierPass = ou.pOver >= barrierThr && multiOverOk;
+        barrierPass = ou.pOver >= reqOverZone && multiOverOk;
         barrierProb = ou.pOver;
         barrierDetail = totalContracts > 1
-          ? `OVER ${pctOf(ou.pOver)} ≥ ${t.barrierPct}% · ${totalContracts}C avg ${pctOf(multiOverAvg)}`
-          : `OVER ${pctOf(ou.pOver)} ≥ ${t.barrierPct}%`;
+          ? `OVER ${pctOf(ou.pOver)} ≥ ${(reqOverZone * 100).toFixed(1)}% · ${totalContracts}C avg ${pctOf(multiOverAvg)}`
+          : `OVER ${pctOf(ou.pOver)} ≥ ${(reqOverZone * 100).toFixed(1)}%`;
       } else {
-        barrierPass = ou.pUnder >= barrierThr && multiUnderOk;
+        barrierPass = ou.pUnder >= reqUnderZone && multiUnderOk;
         barrierProb = ou.pUnder;
         barrierDetail = totalContracts > 1
-          ? `UNDER ${pctOf(ou.pUnder)} ≥ ${t.barrierPct}% · ${totalContracts}C avg ${pctOf(multiUnderAvg)}`
-          : `UNDER ${pctOf(ou.pUnder)} ≥ ${t.barrierPct}%`;
+          ? `UNDER ${pctOf(ou.pUnder)} ≥ ${(reqUnderZone * 100).toFixed(1)}% · ${totalContracts}C avg ${pctOf(multiUnderAvg)}`
+          : `UNDER ${pctOf(ou.pUnder)} ≥ ${(reqUnderZone * 100).toFixed(1)}%`;
       }
     }
-  }   
+  }      
   hits.push({
     rule: "barrier",
     label: NAV_RULE_LABELS.barrier,
@@ -2553,7 +2554,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const underWaveOk = underRun >= minUnderWave && underRun <= maxUnderWave;
 
     // 1c. Horizon-aligned barrier-zone persistence across Entry Delay + Duration (settleStep)
-    const persistLag = Math.max(1, Math.min(settleStep, Math.floor(N / 4)));
+    const persistLag = Math.max(1, Math.min(settleStep, Math.max(1, N - 4)));
     let ooZoneTrans = 0, oZoneTotal = 0, uuZoneTrans = 0, uZoneTotal = 0;
     for (let i = 0; i < N - persistLag; i++) {
       const a = this.buffer[i];
@@ -2808,7 +2809,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const pairClusteringActive = runsZScore <= 0.5;
 
     // Horizon-aligned 2-state Parity Persistence across your exact Entry Delay + Duration (settleStep)
-    const persistLag = Math.max(1, Math.min(settleStep, Math.floor(N / 4)));
+    const persistLag = Math.max(1, Math.min(settleStep, Math.max(1, N - 4)));
     let eeTrans = 0, eTotal = 0, ooTrans = 0, oTotal = 0;
     for (let i = 0; i < N - persistLag; i++) {
       const aEven = this.buffer[i] % 2 === 0;
@@ -3031,7 +3032,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
 
     // 2c. Horizon-Aligned D-Tick Price Clustering Persistence across Entry Delay + Duration (settleStep)
     const durSpan = Math.max(1, Math.floor(duration));
-    const lagOffset = Math.max(1, Math.min(settleStep, Math.floor(pAvail / 4)));
+    const lagOffset = Math.max(1, Math.min(settleStep, Math.max(1, pAvail - durSpan - 4)));
     let uuPriceTrans = 0, uPriceTotal = 0, ddPriceTrans = 0, dPriceTotal = 0;
     if (pAvail > durSpan + lagOffset + 4) {
       const pStart = this.priceCount - pAvail;
