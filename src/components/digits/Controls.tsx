@@ -369,10 +369,25 @@ const MARKETS: { key: Market; label: string }[] = [
   </div>
 )}
 
-       {cfg.market === "overunder" && (
+      {cfg.market === "overunder" && (
         <div className="border-t border-border pt-2">
-          <div className="mb-1 text-[10px] uppercase tracking-widest text-cyan">Over / Under Risk Controls</div>
+          <div className="mb-1 text-[10px] uppercase tracking-widest text-cyan">Over / Under Strategy &amp; Risk Controls</div>
           <div className="grid grid-cols-2 gap-2">
+            <label className="flex flex-col gap-1">
+              <span className="text-muted-foreground">O/U Confluence % (50+edge)</span>
+              <input
+                type="number"
+                min={50}
+                max={95}
+                step={0.5}
+                className="rounded border border-input bg-background px-2 py-1.5 font-mono"
+                value={cfg.navThresholds.barrierPct}
+                onChange={(e) => {
+                  if (e.target.value.trim() === "") return;
+                  setNavThreshold("barrierPct", Number(e.target.value));
+                }}
+              />
+            </label>
             <label className="flex flex-col gap-1">
               <span className="text-muted-foreground">Dead Zone Tie Limit % (&lt;)</span>
               <input
@@ -388,9 +403,6 @@ const MARKETS: { key: Market; label: string }[] = [
                 }}
               />
             </label>
-            <div className="flex flex-col justify-center text-[10px] text-muted-foreground">
-              Blocks alerts if the losing barrier tie probability reaches or exceeds this % (default 10%).
-            </div>
           </div>
         </div>
       )}
