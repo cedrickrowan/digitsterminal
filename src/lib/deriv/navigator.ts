@@ -1998,9 +1998,9 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       if ((this.buffer[i] % 2 === 0) === lastIsEven) parityTripleRun++;
       else break;
     }
-    // Scale minimum parity cluster length to selected Duration D:
-    // supports 2-tick blocks (EE/OO), 3-tick blocks (EEE/OOO), and D-tick waves
-    const minWaveRun = Math.max(2, Math.min(4, D));
+    // Require at least a 3-tick parity cluster (EEE/OOO, scaling up to 4 on D>=4)
+    // so 2-tick random coin-flip noise never triggers false Even/Odd entries
+    const minWaveRun = Math.max(3, Math.min(4, D));
     const maxWaveRun = Math.max(6, D + 4);
     const evenTripleOk = lastIsEven && parityTripleRun >= minWaveRun && parityTripleRun <= maxWaveRun;
     const oddTripleOk = !lastIsEven && parityTripleRun >= minWaveRun && parityTripleRun <= maxWaveRun;
@@ -2777,31 +2777,12 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
         if (cEven < 0.5) futureEvenClear = false;
         if (cOdd < 0.5) futureOddClear = false;
       }
-      // Exact DP multi-hit (>=2) and consecutive pair-run across scheduled contract settlements
-      const isEvenFn = (d: number) => d % 2 === 0;
-      const isOddFn = (d: number) => d % 2 === 1;
-      const fairMultiHit2 = 1 - Math.pow(0.5, totalContracts) * (1 + totalContracts);
-      const evenMulti2 = this.computeSetHitCountProb(currDigit, isEvenFn, D, 2, botJump, entryDelay, totalContracts);
-      const oddMulti2 = this.computeSetHitCountProb(currDigit, isOddFn, D, 2, botJump, entryDelay, totalContracts);
-      const evenPair = this.computeSetRunAtLeastOnce(currDigit, isEvenFn, D, 2, botJump, entryDelay, totalContracts);
-      const oddPair = this.computeSetRunAtLeastOnce(currDigit, isOddFn, D, 2, botJump, entryDelay, totalContracts);
-      let fibA = 1, fibB = 2;
-      for (let i = 2; i <= totalContracts; i++) {
-        const tmp = fibA + fibB;
-        fibA = fibB;
-        fibB = tmp;
-      }
-      const fairPair = 1 - fibB / Math.pow(2, totalContracts);
-      if (evenMulti2 < fairMultiHit2 || evenPair < fairPair) futureEvenClear = false;
-      if (oddMulti2 < fairMultiHit2 || oddPair < fairPair) futureOddClear = false;
-      if (totalContracts >= D && D >= 2) {
-        const evenConsecD = this.computeSetRunAtLeastOnce(currDigit, isEvenFn, D, D, botJump, entryDelay, totalContracts);
-        const oddConsecD = this.computeSetRunAtLeastOnce(currDigit, isOddFn, D, D, botJump, entryDelay, totalContracts);
-        const fairConsecD = Math.pow(0.5, D);
-        if (evenConsecD < fairConsecD) futureEvenClear = false;
-        if (oddConsecD < fairConsecD) futureOddClear = false;
-      }
-    }
+       // Exact absorbing DP probability of >= 1 winning contract across C1..Max Contracts
+      const fairAtLeastOne = 1 - Math.pow(0.5, totalContracts);
+      const evenAtLeastOne = this.computeSetAtLeastOnce(currDigit, (d) => d % 2 === 0, D, botJump, entryDelay, totalContracts);
+      const oddAtLeastOne = this.computeSetAtLeastOnce(currDigit, (d) => d % 2 === 1, D, botJump, entryDelay, totalContracts);
+      if (evenAtLeastOne <= fairAtLeastOne) futureEvenClear = false;
+      if (oddAtLeastOne <= fairAtLeastOne) futureOddClear = false;
 
     // Exact Lookback-driven edge & micro-pulse momentum band (aligned with Over/Under)
     const activeLookback = Math.max(3, this.bufferSize);
