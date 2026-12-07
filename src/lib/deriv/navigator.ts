@@ -1921,6 +1921,30 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const actualRtt = input.rttMs ?? Number.POSITIVE_INFINITY;
     const pingOk = Number.isFinite(actualRtt) && actualRtt < pingThresholdMs;
 
+      // Multi-contract macro parity & O/U zone persistence across C1..Max Contracts
+    let multiEvenAvg = evenOdd ? evenOdd.pEven : 0.5;
+    let multiOverAvg = overUnder ? overUnder.pOver : (9 - barrier) / 10;
+    let multiUnderAvg = overUnder ? overUnder.pUnder : barrier / 10;
+    if (totalContracts > 1 && (evenOdd || overUnder)) {
+      let sumEv = evenOdd ? evenOdd.pEven : 0;
+      let sumOv = overUnder ? overUnder.pOver : 0;
+      let sumUn = overUnder ? overUnder.pUnder : 0;
+      const TMulti = new Float64Array(100);
+      for (let c = 1; c < totalContracts; c++) {
+        const cStep = settleStep + c * (botJump + D);
+        this.matPower10x10(this.T1, cStep, TMulti);
+        for (let d = 0; d < 10; d++) {
+          const p = TMulti[currOffset + d];
+          if (d % 2 === 0) sumEv += p;
+          if (d > barrier) sumOv += p;
+          else if (d < barrier) sumUn += p;
+        }
+      }
+      multiEvenAvg = sumEv / totalContracts;
+      multiOverAvg = sumOv / totalContracts;
+      multiUnderAvg = sumUn / totalContracts;
+    }
+
     // 8c. Target Configurations & Master Confluence Gate Calculations
     const targetDigit = clamp(Math.round(input.predictDigit ?? 0), 0, 9);
     
@@ -1988,30 +2012,6 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       contractProbs.push({ step: cStep, prob: TContract[currOffset + targetDigit] });
     }
     const win = Array.from(this.buffer.subarray(0, N));
-
-    // Multi-contract macro parity & O/U zone persistence across C1..Max Contracts
-    let multiEvenAvg = evenOdd ? evenOdd.pEven : 0.5;
-    let multiOverAvg = overUnder ? overUnder.pOver : (9 - barrier) / 10;
-    let multiUnderAvg = overUnder ? overUnder.pUnder : barrier / 10;
-    if (totalContracts > 1 && (evenOdd || overUnder)) {
-      let sumEv = evenOdd ? evenOdd.pEven : 0;
-      let sumOv = overUnder ? overUnder.pOver : 0;
-      let sumUn = overUnder ? overUnder.pUnder : 0;
-      const TMulti = new Float64Array(100);
-      for (let c = 1; c < totalContracts; c++) {
-        const cStep = settleStep + c * (botJump + D);
-        this.matPower10x10(this.T1, cStep, TMulti);
-        for (let d = 0; d < 10; d++) {
-          const p = TMulti[currOffset + d];
-          if (d % 2 === 0) sumEv += p;
-          if (d > barrier) sumOv += p;
-          else if (d < barrier) sumUn += p;
-        }
-      }
-      multiEvenAvg = sumEv / totalContracts;
-      multiOverAvg = sumOv / totalContracts;
-      multiUnderAvg = sumUn / totalContracts;
-    }
 
     // Evaluate the trigger rules checklist against the exact settlement horizon
     const navRuleHits = buildNavRuleHits(
