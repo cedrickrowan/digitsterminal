@@ -101,10 +101,10 @@ function OverUnderView({ b, duration, deadZonePct = 10 }: { b: OverUnderBlock; d
         </span>
         <span className="font-mono text-[10px] tabular-nums">t+{duration}</span>
       </div>
-        {b.deadZone && (
+       {b.deadZone && (
         <div className="font-mono text-[9px]">
           {b.barrier === 0 || b.barrier === 9
-            ? `losing digit P(${b.barrier}) ${pct(b.pTie)} ≥ ${Math.max(deadZonePct, 15)}% · signal blocked`
+            ? `losing digit P(${b.barrier}) ${pct(b.pTie)} ≥ ${deadZonePct}% · signal blocked`
             : `barrier tie P(=${b.barrier}) ${pct(b.pTie)} ≥ ${deadZonePct}% · signal blocked`}
         </div>
       )}
