@@ -59,12 +59,12 @@ export class DigitRing {
 }
 
 export class FloatRing {
-  private buf: Float32Array;
+  private readonly buf: Float64Array;
   private head = 0;
   private count = 0;
 
-  constructor(public readonly capacity: number) {
-    this.buf = new Float32Array(capacity);
+  constructor(private readonly cap: number) {
+    this.buf = new Float64Array(cap);
   }
 
   get length(): number {
