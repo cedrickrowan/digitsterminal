@@ -300,6 +300,10 @@ function buildNavRuleHits(
   market: Market = "matches",
   lorenzWing: "LEFT" | "RIGHT" = "RIGHT",
   lorenzFlip: boolean = false,
+  multiEvenAvg: number = 0.5,
+  multiOverAvg: number = 0.5,
+  multiUnderAvg: number = 0.5,
+  totalContracts: number = 1,
 ): NavRuleHit[] {
   const t = thr ?? NAV_THRESHOLDS_DEFAULT;
   const on = (k: keyof NavRuleToggles) => !!rules?.[k];
@@ -537,31 +541,39 @@ hits.push({
       : (fresh ? "FRESH · anti-tired ok" : "TIRED · suppressed"),
   });
 
-  // 12. Parity confluence (Matches: aligns with target; Differs: opposite parity >= threshold)
+  // 12. Parity confluence (Matches: C1 >= threshold AND multi-contract avg > 50%; Differs: opposite parity >= threshold)
   const even = target % 2 === 0;
   const pPar = parity ? (even ? parity.pEven : parity.pOdd) : 0;
+  const avgPar = even ? multiEvenAvg : 1 - multiEvenAvg;
   const pOppPar = parity ? (1 - pPar) : 0;
   const parityThr = t.parityPct / 100;
+  const multiParOk = totalContracts <= 1 || avgPar > 0.50;
   hits.push({
     rule: "parity",
     label: NAV_RULE_LABELS.parity,
     enabled: on("parity"),
-    pass: !!parity && (isDiffers ? pOppPar >= parityThr : pPar >= parityThr),
+    pass: !!parity && (isDiffers ? pOppPar >= parityThr : (pPar >= parityThr && multiParOk)),
     metric: isDiffers ? pOppPar : pPar,
     slopeDir: "up",
     detail: parity
       ? (isDiffers
           ? `P(${even ? "ODD" : "EVEN"}) ${pctOf(pOppPar)} ≥ ${t.parityPct}% (against ${target})`
-          : `P(${even ? "EVEN" : "ODD"}) ${pctOf(pPar)} ≥ ${t.parityPct}%`)
+          : totalContracts > 1
+            ? `P(${even ? "EVEN" : "ODD"}) ${pctOf(pPar)} ≥ ${t.parityPct}% · ${totalContracts}C avg ${pctOf(avgPar)}`
+            : `P(${even ? "EVEN" : "ODD"}) ${pctOf(pPar)} ≥ ${t.parityPct}%`)
       : "no parity block",
   });
 
-    // 13. Over/Under barrier confluence (Matches: favors target; Differs: goes against target)
+  // 13. Over/Under barrier confluence (Matches: favors target on C1 AND multi-contract avg > fair; Differs: goes against target)
   let barrierPass = false;
   let barrierDetail = "no O/U block";
   let barrierProb = 0;
   const barrierThr = t.barrierPct / 100;
-    if (ou) {
+  if (ou) {
+    const fairOverZone = (9 - ou.barrier) / 10;
+    const fairUnderZone = ou.barrier / 10;
+    const multiOverOk = totalContracts <= 1 || multiOverAvg > fairOverZone;
+    const multiUnderOk = totalContracts <= 1 || multiUnderAvg > fairUnderZone;
     if (isDiffers) {
       if (target === ou.barrier) {
         barrierPass = !ou.deadZone;
@@ -580,28 +592,32 @@ hits.push({
       }
     } else {
       if (ou.barrier === 0) {
-        barrierPass = target > 0 && !ou.deadZone && ou.pOver >= barrierThr;
+        barrierPass = target > 0 && !ou.deadZone && ou.pOver >= barrierThr && multiOverOk;
         barrierProb = ou.pOver;
-        barrierDetail = `OVER 0 ${pctOf(ou.pOver)} target ${target > 0 ? "ok" : "losing"}`;
+        barrierDetail = `OVER 0 ${pctOf(ou.pOver)} · ${totalContracts}C avg ${pctOf(multiOverAvg)}`;
       } else if (ou.barrier === 9) {
-        barrierPass = target < 9 && !ou.deadZone && ou.pUnder >= barrierThr;
+        barrierPass = target < 9 && !ou.deadZone && ou.pUnder >= barrierThr && multiUnderOk;
         barrierProb = ou.pUnder;
-        barrierDetail = `UNDER 9 ${pctOf(ou.pUnder)} target ${target < 9 ? "ok" : "losing"}`;
+        barrierDetail = `UNDER 9 ${pctOf(ou.pUnder)} · ${totalContracts}C avg ${pctOf(multiUnderAvg)}`;
       } else if (target === ou.barrier) {
         barrierDetail = `digit = barrier ${ou.barrier} · tie zone`;
       } else if (ou.deadZone) {
         barrierDetail = `dead zone P(tie) ${pctOf(ou.pTie)} ≥ ${t.deadZoneThresholdPct ?? 10}%`;
       } else if (target > ou.barrier) {
-        barrierPass = ou.pOver >= barrierThr;
+        barrierPass = ou.pOver >= barrierThr && multiOverOk;
         barrierProb = ou.pOver;
-        barrierDetail = `OVER ${pctOf(ou.pOver)} ≥ ${t.barrierPct}%`;
+        barrierDetail = totalContracts > 1
+          ? `OVER ${pctOf(ou.pOver)} ≥ ${t.barrierPct}% · ${totalContracts}C avg ${pctOf(multiOverAvg)}`
+          : `OVER ${pctOf(ou.pOver)} ≥ ${t.barrierPct}%`;
       } else {
-        barrierPass = ou.pUnder >= barrierThr;
+        barrierPass = ou.pUnder >= barrierThr && multiUnderOk;
         barrierProb = ou.pUnder;
-        barrierDetail = `UNDER ${pctOf(ou.pUnder)} ≥ ${t.barrierPct}%`;
+        barrierDetail = totalContracts > 1
+          ? `UNDER ${pctOf(ou.pUnder)} ≥ ${t.barrierPct}% · ${totalContracts}C avg ${pctOf(multiUnderAvg)}`
+          : `UNDER ${pctOf(ou.pUnder)} ≥ ${t.barrierPct}%`;
       }
     }
-  }
+  }   
   hits.push({
     rule: "barrier",
     label: NAV_RULE_LABELS.barrier,
@@ -1961,6 +1977,30 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     }
     const win = Array.from(this.buffer.subarray(0, N));
 
+    // Multi-contract macro parity & O/U zone persistence across C1..Max Contracts
+    let multiEvenAvg = evenOdd ? evenOdd.pEven : 0.5;
+    let multiOverAvg = overUnder ? overUnder.pOver : (9 - barrier) / 10;
+    let multiUnderAvg = overUnder ? overUnder.pUnder : barrier / 10;
+    if (totalContracts > 1 && (evenOdd || overUnder)) {
+      let sumEv = evenOdd ? evenOdd.pEven : 0;
+      let sumOv = overUnder ? overUnder.pOver : 0;
+      let sumUn = overUnder ? overUnder.pUnder : 0;
+      const TMulti = new Float64Array(100);
+      for (let c = 1; c < totalContracts; c++) {
+        const cStep = settleStep + c * (botJump + D);
+        this.matPower10x10(this.T1, cStep, TMulti);
+        for (let d = 0; d < 10; d++) {
+          const p = TMulti[currOffset + d];
+          if (d % 2 === 0) sumEv += p;
+          if (d > barrier) sumOv += p;
+          else if (d < barrier) sumUn += p;
+        }
+      }
+      multiEvenAvg = sumEv / totalContracts;
+      multiOverAvg = sumOv / totalContracts;
+      multiUnderAvg = sumUn / totalContracts;
+    }
+
     // Evaluate the trigger rules checklist against the exact settlement horizon
     const navRuleHits = buildNavRuleHits(
       targetDigit,
@@ -1983,9 +2023,13 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       market,
       lorenzWing,
       lorenzFlip,
+      multiEvenAvg,
+      multiOverAvg,
+      multiUnderAvg,
+      totalContracts,
     );
-
-           // Push master confluence feedback into your panel UI list (inverted for Differs)
+      
+    // Push master confluence feedback into your panel UI list (inverted for Differs)
     const macroOppPass = (!parityMatch || parityIsFlat) && (!zoneMatch || zoneIsFlat);
     navRuleHits.push({
       rule: "macroConfluence",
