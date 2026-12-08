@@ -873,7 +873,7 @@ export default function DigitsApp() {
         followPrefix: null,
         mk: Array.from({ length: 10 }, () => new Array(10).fill(0.1)),
         split: { pEven: 0.5, pHigh: 0.5 },
-        hc: { hot: 0, cold: 0, freq: flatFreq },
+        hc: { hot: [], cold: [], freq: flatFreq },
         rf: { up: 0.5, down: 0.5 },
         ens: ensemblePredict([], 1),
         bigrams: [], trigrams: [],
