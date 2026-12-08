@@ -422,9 +422,10 @@ const MARKETS: { key: Market; label: string }[] = [
               step={1}
               className="w-14 rounded border border-border bg-input px-1 py-0.5 text-right font-mono text-[10px]"
               value={cfg.navThresholds.botJumpTicks ?? 3}
-             onChange={(e) => {
+              onChange={(e) => {
                 const val = e.target.value;
-                setNavThreshold("botJumpTicks", val === "" ? 0 : Math.min(20, Math.max(0, Math.floor(Number(val)))));
+                if (val.trim() === "") return;
+                setNavThreshold("botJumpTicks", Math.min(20, Math.max(0, Math.floor(Number(val)))));
               }}
             />
           </div>
@@ -440,7 +441,8 @@ const MARKETS: { key: Market; label: string }[] = [
               value={cfg.navThresholds.entryDelayTicks ?? 1}
               onChange={(e) => {
                 const val = e.target.value;
-                setNavThreshold("entryDelayTicks", val === "" ? 0 : Math.min(20, Math.max(0, Math.floor(Number(val)))));
+                if (val.trim() === "") return;
+                setNavThreshold("entryDelayTicks", Math.min(20, Math.max(0, Math.floor(Number(val)))));
               }}
             />
           </div>
@@ -455,10 +457,11 @@ const MARKETS: { key: Market; label: string }[] = [
               value={cfg.navThresholds.maxContracts ?? 5}
               onChange={(e) => {
                 const val = e.target.value;
-                setNavThreshold("maxContracts", val === "" ? 1 : Math.min(20, Math.max(1, Math.floor(Number(val)))));
+                if (val.trim() === "") return;
+                setNavThreshold("maxContracts", Math.min(20, Math.max(1, Math.floor(Number(val)))));
               }}
             />
-          </div>
+          </div>         
           <div className="flex items-center justify-between border-t border-border pt-1.5 text-[11px]">
             <label className="flex items-center gap-2 text-muted-foreground">
               <input
