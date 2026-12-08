@@ -339,8 +339,7 @@ const MARKETS: { key: Market; label: string }[] = [
             setNavThreshold("differsProbabilityCeilingPct", Number(e.target.value));
           }}
         />
-      </label>
-      <label className="flex flex-col gap-1">
+     <label className="flex flex-col gap-1">
         <span className="text-muted-foreground">Min Cold Gap (ticks)</span>
         <input
           type="number"
@@ -354,6 +353,9 @@ const MARKETS: { key: Market; label: string }[] = [
             setNavThreshold("differsColdGapMin", Number(e.target.value));
           }}
         />
+        {cfg.navRules.freshness && (
+          <span className="text-[9px] text-warning">ignored while Fresh rule is ON</span>
+        )}
       </label>
       <label className="flex flex-col gap-1">
         <span className="text-muted-foreground">Max Hits / 5 Ticks</span>
