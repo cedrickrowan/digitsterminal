@@ -173,7 +173,7 @@ export const DEFAULT_CONFIG: AppConfig = {
     hurstFilter: false,
     macroConfluence: false,
     lorenzStable: false,
-};
+  },
 
   navThresholds: {
     // Legacy 7
