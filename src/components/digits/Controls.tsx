@@ -339,6 +339,7 @@ const MARKETS: { key: Market; label: string }[] = [
             setNavThreshold("differsProbabilityCeilingPct", Number(e.target.value));
           }}
         />
+   </label>
      <label className="flex flex-col gap-1">
         <span className="text-muted-foreground">Min Cold Gap (ticks)</span>
         <input
