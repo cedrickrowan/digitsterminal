@@ -253,7 +253,7 @@ self.onmessage = (e: MessageEvent<InMsg>) => {
             barrier: msg.barrier,
             predictDigit: msg.predictDigit ?? 0,
             lookback: targetLookback,
-            mode: "manual",
+            mode: "simulated",
             stake: 1,
             latencyOffsetMs: 0,
             safePingMs: 350,
