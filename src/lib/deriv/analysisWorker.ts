@@ -11,7 +11,7 @@ import { DigitEngine, type EngineReport } from "./engine";
 import { DigitsEngine, NAV_BUFFER_SIZE, NAV_THRESHOLDS_DEFAULT, type EngineResult } from "./navigator";
 import { assetTypeOf, fusePreArrival, runPreArrivalAnalysis } from "./preArrival";
 import { applyContextWeights, hmmState, poissonClusterWeights, priceEma, volatilityState } from "./marketContext";
-import { DEFAULT_CONFIG, type AppConfig, type Market, type NavRuleToggles, type NavThresholds } from "./types";
+import type { AppConfig, Market, NavRuleToggles, NavThresholds } from "./types";
 
 type InMsg =
   | { type: "init"; lookback: number; seed: number[] }
