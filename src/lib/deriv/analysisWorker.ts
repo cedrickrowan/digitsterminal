@@ -11,7 +11,7 @@ import { DigitEngine, type EngineReport } from "./engine";
 import { DigitsEngine, NAV_BUFFER_SIZE, NAV_THRESHOLDS_DEFAULT, type EngineResult } from "./navigator";
 import { assetTypeOf, fusePreArrival, runPreArrivalAnalysis } from "./preArrival";
 import { applyContextWeights, hmmState, poissonClusterWeights, priceEma, volatilityState } from "./marketContext";
-import type { AppConfig, Market, NavRuleToggles, NavThresholds } from "./types";
+import { DEFAULT_CONFIG, type AppConfig, type Market, type NavRuleToggles, type NavThresholds } from "./types";
 
 type InMsg =
   | { type: "init"; lookback: number; seed: number[] }
@@ -247,6 +247,7 @@ self.onmessage = (e: MessageEvent<InMsg>) => {
           const tmpEng = new DigitEngine(targetLookback);
           tmpEng.seed(scanDigits);
           const rep = tmpEng.analyze({
+            ...DEFAULT_CONFIG,
             symbol: msg.symbol,
             market: msg.market,
             duration: msg.duration,
@@ -258,7 +259,7 @@ self.onmessage = (e: MessageEvent<InMsg>) => {
             latencyOffsetMs: 0,
             safePingMs: 350,
             safeGapMs: 3000,
-          } as AppConfig);
+          });
           const base = new Array<number>(10);
           let baseSum = 0;
           for (let d = 0; d < 10; d++) {
