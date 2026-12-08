@@ -253,12 +253,12 @@ self.onmessage = (e: MessageEvent<InMsg>) => {
             barrier: msg.barrier,
             predictDigit: msg.predictDigit ?? 0,
             lookback: targetLookback,
-            mode: "simulated",
+            mode: "manual",
             stake: 1,
             latencyOffsetMs: 0,
             safePingMs: 350,
             safeGapMs: 3000,
-          } as unknown as AppConfig);
+          } as AppConfig);
           const base = new Array<number>(10);
           let baseSum = 0;
           for (let d = 0; d < 10; d++) {
