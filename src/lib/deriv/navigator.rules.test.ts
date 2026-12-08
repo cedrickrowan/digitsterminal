@@ -168,7 +168,7 @@ const rDur1Jump4 = engDur1Jump4.evaluateSnapshot(digits, prices, {
 });
 check(
   "Delay=0, Jump=0, Duration=5 matches exact T+5,10,15,20,25 settlement schedule",
-  !!rDur1Jump4 &&
+  !!rDur5ZeroDelay && !!rDur1Jump4 &&
     Math.abs(rDur5ZeroDelay.digits[0].atLeastOneHitProb - rDur1Jump4.digits[0].atLeastOneHitProb) < 1e-12 &&
     Math.abs(rDur5ZeroDelay.digits[0].multiHitProb - rDur1Jump4.digits[0].multiHitProb) < 1e-12,
 );
