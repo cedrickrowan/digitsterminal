@@ -63,8 +63,8 @@ export class FloatRing {
   private head = 0;
   private count = 0;
 
-  constructor(private readonly cap: number) {
-    this.buf = new Float64Array(cap);
+    constructor(public readonly capacity: number) {
+    this.buf = new Float64Array(capacity);
   }
 
   get length(): number {
