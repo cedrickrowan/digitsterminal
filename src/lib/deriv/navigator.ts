@@ -2010,7 +2010,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     // Require at least a 3-tick parity cluster (EEE/OOO, scaling up to 4 on D>=4)
     // so 2-tick random coin-flip noise never triggers false Even/Odd entries
     const minWaveRun = Math.max(3, Math.min(4, D));
-    const maxWaveRun = Math.max(6, D + 4);
+    const maxWaveRun = Math.max(6, D + 3);
     const evenTripleOk = lastIsEven && parityTripleRun >= minWaveRun && parityTripleRun <= maxWaveRun;
     const oddTripleOk = !lastIsEven && parityTripleRun >= minWaveRun && parityTripleRun <= maxWaveRun;
     const evenOdd = this.computeParity(
