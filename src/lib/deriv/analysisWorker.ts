@@ -247,19 +247,18 @@ self.onmessage = (e: MessageEvent<InMsg>) => {
           const tmpEng = new DigitEngine(targetLookback);
           tmpEng.seed(scanDigits);
           const rep = tmpEng.analyze({
-            ...DEFAULT_CONFIG,
             symbol: msg.symbol,
             market: msg.market,
             duration: msg.duration,
             barrier: msg.barrier,
             predictDigit: msg.predictDigit ?? 0,
             lookback: targetLookback,
-            mode: "simulated",
+            mode: "manual",
             stake: 1,
             latencyOffsetMs: 0,
             safePingMs: 350,
             safeGapMs: 3000,
-          });
+          } as AppConfig);
           const base = new Array<number>(10);
           let baseSum = 0;
           for (let d = 0; d < 10; d++) {
