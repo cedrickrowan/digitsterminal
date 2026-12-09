@@ -494,37 +494,23 @@ hits.push({
       : `pair ${pctOf(tm.pairProb)} ≥ ${t.pairRunPct}%`,
   });
 
-  // 10. Exact Multi-Contract Settlement (Matches: C1 peak >= thr; Differs: C1 & all future contracts <= thr)
+    // 10. Exact Multi-Contract Settlement (Matches: C1 >= thr; Differs: C1 & all future contracts <= thr)
   const delayTicks = Math.max(0, Number(t.entryDelayTicks ?? 1));
   const targetStep = delayTicks + duration;
-  const notEarly = delayTicks === 0 || pMarkovDTarget >= pMarkov1Target;
-  let strongerLaterContract: { idx: number; step: number; prob: number } | null = null;
-  for (let i = 1; i < contractProbs.length; i++) {
-    if (contractProbs[i].prob > pMarkovDTarget + 1e-6) {
-      if (!strongerLaterContract || contractProbs[i].prob > strongerLaterContract.prob) {
-        strongerLaterContract = { idx: i + 1, step: contractProbs[i].step, prob: contractProbs[i].prob };
-      }
-    }
-  }
-  const notLate = strongerLaterContract === null;
   const landingThr = t.landingPct / 100;
   const allFutureSuppressed = contractProbs.every((cp) => cp.prob <= landingThr);
   hits.push({
     rule: "landing",
     label: NAV_RULE_LABELS.landing,
     enabled: on("landing"),
-    pass: isDiffers ? (pMarkovDTarget <= landingThr && allFutureSuppressed) : (notEarly && notLate && pMarkovDTarget >= landingThr),
+    pass: isDiffers ? (pMarkovDTarget <= landingThr && allFutureSuppressed) : (pMarkovDTarget >= landingThr),
     metric: pMarkovDTarget,
     slopeDir: isDiffers ? "down" : "up",
     detail: isDiffers
       ? (allFutureSuppressed
           ? `differs suppressed @ t+${targetStep} (${pctOf(pMarkovDTarget)} ≤ ${t.landingPct}%)`
           : `blocked: future contract > ${t.landingPct}%`)
-      : (!notEarly
-          ? `blocked: delay t+${delayTicks} (${pctOf(pMarkov1Target)}) > C1 @ t+${targetStep}`
-          : strongerLaterContract
-            ? `blocked: C${strongerLaterContract.idx} @ t+${strongerLaterContract.step} (${pctOf(strongerLaterContract.prob)}) > C1 @ t+${targetStep}`
-            : `C1 peak @ t+${targetStep} (${pctOf(pMarkovDTarget)} ≥ ${t.landingPct}%)`),
+      : `C1 @ t+${targetStep} (${pctOf(pMarkovDTarget)} ≥ ${t.landingPct}%)`,
   });
 
     // 11. Anti-tired freshness (Matches requires FRESH; Differs requires TIRED)
@@ -1590,8 +1576,15 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       decodedHiddenRegimeState = bestFinalState;
     }
 
-          // 1b. Gently fuse normalized Unified Context + VMM prior (85% empirical T1 / 15% prior, no squared frequency bias)
-    if (input.unifiedPrior && input.unifiedPrior.length === 10) {
+            // 1b. Keep T1 100% pure empirical Laplace transition probabilities for Matches & Differs
+    //     so short-term Pre-Arrival recency priors never distort TSettle or cold-digit suppression.
+    const activeMktForPrior = input.market ?? "matches";
+    if (
+      activeMktForPrior !== "matches" &&
+      activeMktForPrior !== "differs" &&
+      input.unifiedPrior &&
+      input.unifiedPrior.length === 10
+    ) {
       let priorNormSum = 0.0;
       for (let j = 0; j < 10; j++) priorNormSum += Math.max(1e-6, input.unifiedPrior[j]);
       const invPriorNorm = priorNormSum > 0 ? 1.0 / priorNormSum : 0.1;
@@ -1610,6 +1603,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
         }
       }
     }
+
 
                   // 2. Matrix Exponentiation for exact contract settlement ticks (C1, C2, C3, C4)
     const rawJump = input.navThresholds?.botJumpTicks;
@@ -2113,18 +2107,44 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       multiUnderAvg = sumUn / totalContracts;
     }
 
+     // Multi-Digit Breadth Shield for Matches confluence: require >= 2 active, non-exhausted digits
+    // carrying the parity/zone wave so one over-streaked digit cannot fake a macro wave for Matches.
+    const recent8Confl = new Int32Array(10);
+    for (let i = Math.max(0, N - 8); i < N; i++) recent8Confl[this.buffer[i]]++;
+    let broadEvenCount = 0;
+    let broadOddCount = 0;
+    let broadOverCount = 0;
+    let broadUnderCount = 0;
+    for (let d = 0; d < 10; d++) {
+      const pD = this.TSettle[currOffset + d];
+      if (pD >= 0.08 && recent8Confl[d] <= 3) {
+        if (d % 2 === 0) broadEvenCount++;
+        else broadOddCount++;
+        if (d > barrier) broadOverCount++;
+        else if (d < barrier) broadUnderCount++;
+      }
+    }
+    const reqOverBroad = (9 - barrier) >= 3 ? 2 : 1;
+    const reqUnderBroad = barrier >= 3 ? 2 : 1;
+
     // 8c. Target Configurations & Master Confluence Gate Calculations
     const targetDigit = clamp(Math.round(input.predictDigit ?? 0), 0, 9);
     
     const isTargetEven = targetDigit % 2 === 0;
+    const parityBreadthPass = isTargetEven ? broadEvenCount >= 2 : broadOddCount >= 2;
     const parityEdge = evenOdd ? (isTargetEven ? evenOdd.pEven - 0.5 : evenOdd.pOdd - 0.5) : 0;
     const parityMultiEdge = isTargetEven ? multiEvenAvg - 0.5 : (1 - multiEvenAvg) - 0.5;
-    const parityMatch = !!evenOdd && parityEdge >= 0.015 && (totalContracts <= 1 || parityMultiEdge > 0);
+    const parityMatch =
+      !!evenOdd &&
+      parityBreadthPass &&
+      parityEdge >= 0.015 &&
+      (totalContracts <= 1 || parityMultiEdge > 0);
 
     const fairOverBarrier = (9 - barrier) / 10;
     const fairUnderBarrier = barrier / 10;
     const targetOnBarrier = targetDigit === barrier;
     const targetIsOver = targetDigit > barrier;
+    const zoneBreadthPass = targetIsOver ? broadOverCount >= reqOverBroad : broadUnderCount >= reqUnderBroad;
     const zoneEdge = overUnder
       ? targetOnBarrier
         ? -1
@@ -2137,12 +2157,11 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       !!overUnder &&
       !overUnder.deadZone &&
       !targetOnBarrier &&
+      zoneBreadthPass &&
       zoneEdge >= 0.015 &&
       (totalContracts <= 1 || zoneMultiEdge > 0);
 
     const macroConfluencePass = parityMatch && zoneMatch;
-
-    const tm = digitMetrics[targetDigit];
 
     const targetFresh = freshPool.includes(targetDigit);
     const navRulesEnabled = !!input.navRules && Object.values(input.navRules).some(Boolean);
