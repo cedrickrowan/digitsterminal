@@ -273,7 +273,7 @@ const MARKETS: { key: Market; label: string }[] = [
               ? "Differs trigger rules (20 · strict AND)"
               : cfg.market === "matches"
                 ? "Matches trigger rules (20 · strict AND)"
-                : "Rule checklist (Matches/Differs · O/U, E/O & R/F use Parity/Entropy/Hurst/Lorenz when checked)"}
+               : "Rule checklist (Matches/Differs · O/U & E/O use Parity/Entropy/Hurst/Lorenz; R/F uses price Lorenz when checked)"}
           </span>
           <span className="text-[10px] text-muted-foreground">unchecked rules are ignored</span>
         </div>
