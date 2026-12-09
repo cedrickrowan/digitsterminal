@@ -636,14 +636,14 @@ hits.push({
       }
     }
   }      
-  hits.push({
+    hits.push({
     rule: "barrier",
     label: NAV_RULE_LABELS.barrier,
     enabled: on("barrier"),
     pass: barrierPass,
-    metric: targetFreqPct,
-    slopeDir: "none",
-    detail: isDiffers
+    metric: barrierProb,
+    slopeDir: "up",
+    detail: barrierDetail,
   });
 
   // 14. Low-entropy regime (Matches: H-Z <= max; Differs: H-Z >= max — high-entropy non-locking)
@@ -672,7 +672,7 @@ hits.push({
       : "no repeat ok",
   });
 
-  // 16. Frequency envelope (Matches: inside [min, max]; Differs: outside [min, max])
+    // 16. Frequency envelope (Matches: inside [min, max]; Differs: outside [min, max])
   const inEnvelope = targetFreqPct >= t.frequencyMinPct && targetFreqPct <= t.frequencyMaxPct;
   hits.push({
     rule: "frequencyEnvelope",
@@ -680,7 +680,7 @@ hits.push({
     enabled: on("frequencyEnvelope"),
     pass: isDiffers ? !inEnvelope : inEnvelope,
     metric: targetFreqPct,
-    slopeDir: isDiffers ? "down" : "up",
+    slopeDir: "none",
     detail: isDiffers
       ? `freq ${targetFreqPct.toFixed(1)}% ∉ [${t.frequencyMinPct}%, ${t.frequencyMaxPct}%] (differs)`
       : `freq ${targetFreqPct.toFixed(1)}% ∈ [${t.frequencyMinPct}%, ${t.frequencyMaxPct}%]`,
