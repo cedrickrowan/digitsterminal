@@ -468,7 +468,7 @@ function buildNavRuleHits(
  // 8. Multi-hit >= 2 across contract settlement opportunities (Matches: >= thr; Differs: <= thr)
 const mHit = tm ? tm.multiHitProb * 100 : 0;
 const mHitThr = t.multiHitPct ?? 7;
-const mHitSpan = maxRuns;
+const mHitSpan = maxRuns === 1 && duration > 1 ? duration : maxRuns;
 hits.push({
   rule: "multiHit",
   label: `Multi-hit ≥ 2 (${mHitSpan})`,
@@ -1034,7 +1034,11 @@ export class DigitsEngine {
   const initialDelay = entryDelay >= 0 ? entryDelay : 1;
   const postContractRest = botJump >= 0 ? botJump : 0;
   const contractsSpan = Math.min(20, Math.max(1, Math.floor(maxContracts)));
-  if (contractsSpan < requiredHits) return 0.0;
+  // Single contract with Duration D > 1 evaluates across all D ticks inside the contract window;
+  // Multi-contract (contractsSpan > 1) evaluates across the exact contract settlement ticks.
+  const singleContractWindow = contractsSpan === 1 && D > 1;
+  const opportunitySpan = singleContractWindow ? D : contractsSpan;
+  if (opportunitySpan < requiredHits) return 0.0;
 
   const totalSteps = initialDelay + D + (contractsSpan - 1) * (postContractRest + D);
   if (totalSteps < requiredHits) return 0.0;
@@ -1051,11 +1055,15 @@ export class DigitsEngine {
       let isSettlement = false;
       const checkStep = step - initialDelay;
       if (checkStep > 0) {
-        const cyclePeriod = D + postContractRest;
-        const stepWithinCycle = (checkStep - 1) % cyclePeriod + 1;
-        // Deriv evaluates outcome strictly on the final settlement tick of each contract
-        if (stepWithinCycle === D) {
-          isSettlement = true;
+        if (singleContractWindow) {
+          isSettlement = checkStep <= D;
+        } else {
+          const cyclePeriod = D + postContractRest;
+          const stepWithinCycle = (checkStep - 1) % cyclePeriod + 1;
+          // Deriv evaluates outcome strictly on the final settlement tick of each contract
+          if (stepWithinCycle === D) {
+            isSettlement = true;
+          }
         }
       }
       for (let x = 0; x < 10; x++) {
@@ -1100,7 +1108,9 @@ export class DigitsEngine {
     const initialDelay = entryDelay >= 0 ? entryDelay : 1;
     const postContractRest = botJump >= 0 ? botJump : 0;
     const contractsSpan = Math.min(20, Math.max(1, Math.floor(maxContracts)));
-    if (contractsSpan < runLength) return 0.0;
+    const singleContractWindow = contractsSpan === 1 && D > 1;
+    const opportunitySpan = singleContractWindow ? D : contractsSpan;
+    if (opportunitySpan < runLength) return 0.0;
 
     const totalSteps = initialDelay + D + (contractsSpan - 1) * (postContractRest + D);
     if (totalSteps < runLength) return 0.0;
@@ -1117,10 +1127,14 @@ export class DigitsEngine {
       let isSettlement = false;
       const checkStep = step - initialDelay;
       if (checkStep > 0) {
-        const cyclePeriod = D + postContractRest;
-        const stepWithinCycle = (checkStep - 1) % cyclePeriod + 1;
-        if (stepWithinCycle === D) {
-          isSettlement = true;
+        if (singleContractWindow) {
+          isSettlement = checkStep <= D;
+        } else {
+          const cyclePeriod = D + postContractRest;
+          const stepWithinCycle = (checkStep - 1) % cyclePeriod + 1;
+          if (stepWithinCycle === D) {
+            isSettlement = true;
+          }
         }
       }
       for (let x = 0; x < 10; x++) {
@@ -1971,7 +1985,10 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const noFreshMatches = freshPool.length === 0 && (input.market ?? "matches") === "matches";
     // Rank candidates STRICTLY by exact multi-appearance probability
     const eligiblePool = freshPool.slice();
-    eligiblePool.sort((a, b) => digitMetrics[b].multiHitProb - digitMetrics[a].multiHitProb);
+    eligiblePool.sort((a, b) =>
+      (digitMetrics[b].multiHitProb - digitMetrics[a].multiHitProb) ||
+      (digitMetrics[b].landingProb - digitMetrics[a].landingProb)
+    );
     const topPick = eligiblePool.length > 0 ? eligiblePool[0] : 0;
     if (freshPool.includes(topPick)) digitMetrics[topPick].status = "TOP_PICK";
 
