@@ -2642,6 +2642,26 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const overRising = !requireTickTrend || this.prevPOver < 0 || overTrend === "up";
     const underRising = !requireTickTrend || this.prevPUnder < 0 || underTrend === "up";
 
+    // Multi-Digit Zone Breadth: require at least 2 active, non-exhausted digits carrying the zone
+    // (or >= 1 when the zone contains <= 2 total digits, e.g., OVER 7/8 or UNDER 1/2)
+    // so a single exhausted digit on a streak cannot fake an Over/Under edge.
+    const recent8 = new Int32Array(10);
+    for (let i = Math.max(0, N - 8); i < N; i++) recent8[this.buffer[i]]++;
+    let activeOverDigits = 0;
+    let activeUnderDigits = 0;
+    for (let d = 0; d < 10; d++) {
+      const pD = this.TSettle[currOffset + d];
+      const notExhausted = recent8[d] <= 3;
+      if (d > barrier && pD >= 0.08 && notExhausted) activeOverDigits++;
+      if (d < barrier && pD >= 0.08 && notExhausted) activeUnderDigits++;
+    }
+    const overTotalDigits = 9 - barrier;
+    const underTotalDigits = barrier;
+    const reqOverBreadth = overTotalDigits >= 3 ? 2 : 1;
+    const reqUnderBreadth = underTotalDigits >= 3 ? 2 : 1;
+    const overBreadthOk = activeOverDigits >= reqOverBreadth;
+    const underBreadthOk = activeUnderDigits >= reqUnderBreadth;
+
     const overSafe =
       sessionEdgePass &&
       !tieBlocked &&
@@ -2650,6 +2670,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       overPersistOk &&
       futureOverClear &&
       overParityOk &&
+      overBreadthOk &&
       overRising &&
       barrier < 9 &&
       pOver >= requiredOverProb &&
@@ -2664,11 +2685,13 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       underPersistOk &&
       futureUnderClear &&
       underParityOk &&
+      underBreadthOk &&
       underRising &&
       barrier > 0 &&
       pUnder >= requiredUnderProb &&
       momentumUnder >= minMomentum &&
       momentumUnder <= maxMomentum;
+
 
     const deadZone = tieBlocked;
 
@@ -2835,12 +2858,29 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       this.prevPOdd < 0 ? "flat" : pOdd > this.prevPOdd + 1e-6 ? "up" : pOdd < this.prevPOdd - 1e-6 ? "down" : "flat";
     const evenRising = !requireTickTrend || this.prevPEven < 0 || evenTrend === "up";
     const oddRising = !requireTickTrend || this.prevPOdd < 0 || oddTrend === "up";
+    // Multi-Digit Parity Breadth: require at least 2 active, non-exhausted digits in the winning
+    // parity group (EVEN: 0,2,4,6,8 or ODD: 1,3,5,7,9) so one exhausted digit cannot fake an edge.
+    const recent8Par = new Int32Array(10);
+    for (let i = Math.max(0, N - 8); i < N; i++) recent8Par[this.buffer[i]]++;
+    let activeEvenDigits = 0;
+    let activeOddDigits = 0;
+    for (let d = 0; d < 10; d++) {
+      const pD = this.TSettle[currOffset + d];
+      if (pD >= 0.08 && recent8Par[d] <= 3) {
+        if (d % 2 === 0) activeEvenDigits++;
+        else activeOddDigits++;
+      }
+    }
+    const evenBreadthOk = activeEvenDigits >= 2;
+    const oddBreadthOk = activeOddDigits >= 2;
+
     const evenSafe =
       sessionEdgePass &&
       pairClusteringActive &&
       evenTripleOk &&
       evenPersistOk &&
       futureEvenClear &&
+      evenBreadthOk &&
       evenRising &&
       pEven >= requiredParityProb &&
       momentumEven >= minMomentum &&
@@ -2852,10 +2892,12 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       oddTripleOk &&
       oddPersistOk &&
       futureOddClear &&
+      oddBreadthOk &&
       oddRising &&
       pOdd >= requiredParityProb &&
       momentumOdd >= minMomentum &&
       momentumOdd <= maxMomentum;
+
    
     let rec: ParityBlock["rec"] = "HOLD";
     let prob = Math.max(pEven, pOdd);
