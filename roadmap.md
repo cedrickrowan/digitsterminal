@@ -16,3 +16,4 @@
 - [ ] Correct pre-arrival Hurst normalization and preserve the last worker context on seed/lookback recomputes.
 - [ ] Verify selected-duration landing probabilities and configured entry-delay/bot-jump DP behavior.
 - [ ] Resolve existing compile errors and run focused navigator tests.
+- [ ] Complete the read-only full-file analysis audit and identify unused or unwired code; make no source removals before separate approval.
