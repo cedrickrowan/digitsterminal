@@ -1974,7 +1974,21 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const market = input.market ?? "matches";
     const barrier = clamp(Math.round(input.barrier ?? 4), 0, 9);
 
-        // 8b. Market-specific horizon blocks (v3)
+       // 8b. Market-specific horizon blocks (v3)
+    let shannonH = 0;
+    let observedBins = 0;
+    for (let d = 0; d < 10; d++) {
+      if (this.freq100[d] > 0) {
+        observedBins++;
+        const p = this.freq100[d] / N;
+        shannonH -= p * Math.log2(p);
+      }
+    }
+    const mmCorr = (observedBins - 1) / (2 * N * Math.LN2);
+    const hMax = Math.log2(10);
+    const hStd = Math.sqrt(4.5) / (N * Math.LN2);
+    const entropyZ = hStd > 0 ? (shannonH + mmCorr - hMax) / hStd : 0;
+
     const deadZoneLimit = (input.navThresholds?.deadZoneThresholdPct ?? 10) / 100;
     const edgeGateOn = !!input.navThresholds?.edgeGateEnabled;
     const edgeGateMin = input.navThresholds?.edgeGateMinPct ?? 0;
@@ -1982,6 +1996,9 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const liveEdgePct = input.sessionEdgePct ?? 0;
     const sessionEdgePass = !edgeGateOn || settledCount === 0 || liveEdgePct >= edgeGateMin;
     const lorenzStableOk = !input.navRules?.lorenzStable || !lorenzFlip;
+    const entropyRuleOk = !input.navRules?.lowEntropy || entropyZ <= (input.navThresholds?.entropyZMax ?? -1);
+    const hurstRuleOk = !input.navRules?.hurstFilter || Math.abs(hurstH - 0.5) >= (input.navThresholds?.hurstMinEdge ?? 0.05);
+    const regimeGatesOk = sessionEdgePass && lorenzStableOk && entropyRuleOk && hurstRuleOk;
     const trendGateOn = !!input.navThresholds?.requireTickTrend;
     const ouTargetPct = input.navThresholds?.barrierPct;
     const parityTargetPct = input.navRules?.parity ? input.navThresholds?.parityPct : undefined;
@@ -1991,7 +2008,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       barrier,
       deadZoneLimit,
       freshPool,
-      sessionEdgePass && lorenzStableOk,
+      regimeGatesOk,
       zRun,
       ouTargetPct,
       parityTargetPct,
@@ -2017,7 +2034,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       currDigit,
       currOffset,
       freshPool,
-      sessionEdgePass && lorenzStableOk,
+      regimeGatesOk,
       zRun,
       parityTargetPct,
       evenTripleOk,
@@ -2031,7 +2048,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     );
     const is1sSymbol = input.symbol.startsWith("1HZ");
     const riseFall = this.computeDirection(
-      sessionEdgePass && lorenzStableOk,
+      regimeGatesOk,
       !!input.navRules?.lorenzStable,
       settleStep,
       D,
@@ -2040,7 +2057,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       trendGateOn,
       botJump,
       totalContracts,
-    );
+    );   
     const fmtPrice = input.price > 0 ? input.price.toFixed(input.pip) : "";
     const pingThresholdMs = is1sSymbol ? 350 : 500;
     const actualRtt = input.rttMs ?? Number.POSITIVE_INFINITY;
@@ -2099,22 +2116,8 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
 
     const macroConfluencePass = parityMatch && zoneMatch;
 
-    // 8d. Bias-corrected Shannon Entropy Z-score over the buffer
-    let shannonH = 0;
-    let observedBins = 0;
-    for (let d = 0; d < 10; d++) {
-      if (this.freq100[d] > 0) {
-        observedBins++;
-        const p = this.freq100[d] / N;
-        shannonH -= p * Math.log2(p);
-      }
-    }
-    const mmCorr = (observedBins - 1) / (2 * N * Math.LN2);
-    const hMax = Math.log2(10);
-    const hStd = Math.sqrt(4.5) / (N * Math.LN2);
-    const entropyZ = hStd > 0 ? (shannonH + mmCorr - hMax) / hStd : 0;
-
     const tm = digitMetrics[targetDigit];
+
     const targetFresh = freshPool.includes(targetDigit);
     const navRulesEnabled = !!input.navRules && Object.values(input.navRules).some(Boolean);
     
