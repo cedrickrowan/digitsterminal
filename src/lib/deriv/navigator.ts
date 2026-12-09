@@ -226,7 +226,7 @@ export const NAV_RULE_LABELS: Record<keyof NavRuleToggles, string> = {
   barrier: "O/U confluence",
   lowEntropy: "Low Entropy",
   antiRepeat: "Anti-Repeat",
-  frequencyEnvelope: "Freq envelope min%",
+  frequencyEnvelope: "Freq envelope [min, max]%",
   markovD: "Markov D-Step",
   hurstFilter: "Hurst Non-Random (H)",
   macroConfluence: "Macro Confluence Gate",
@@ -641,9 +641,9 @@ hits.push({
     label: NAV_RULE_LABELS.barrier,
     enabled: on("barrier"),
     pass: barrierPass,
-    metric: barrierProb,
-    slopeDir: "up",
-    detail: barrierDetail,
+    metric: targetFreqPct,
+    slopeDir: "none",
+    detail: isDiffers
   });
 
   // 14. Low-entropy regime (Matches: H-Z <= max; Differs: H-Z >= max — high-entropy non-locking)
