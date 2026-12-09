@@ -2163,7 +2163,9 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
 
     const macroConfluencePass = parityMatch && zoneMatch;
 
+    const tm = digitMetrics[targetDigit];
     const targetFresh = freshPool.includes(targetDigit);
+
     const navRulesEnabled = !!input.navRules && Object.values(input.navRules).some(Boolean);
     
     const pMarkovDTarget = this.TSettle[currOffset + targetDigit];
