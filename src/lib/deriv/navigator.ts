@@ -584,8 +584,17 @@ hits.push({
         barrierPass = !ou.deadZone;
         barrierProb = 1 - ou.pTie;
         barrierDetail = `digit = barrier ${ou.barrier} · differs ok`;
-      } else if (ou.deadZone) {
+       } else if (ou.deadZone) {
         barrierDetail = `dead zone P(tie) ${pctOf(ou.pTie)} ≥ ${t.deadZoneThresholdPct ?? 10}%`;
+      } else if (ou.barrier === 0 || ou.barrier === 9) {
+        // Barrier 0/9: the opposite zone is empty, so require the target's own zone to run below fair.
+        const ownP = ou.barrier === 0 ? ou.pOver : ou.pUnder;
+        const ownFair = ou.barrier === 0 ? fairOverZone : fairUnderZone;
+        const ownAvg = ou.barrier === 0 ? multiOverAvg : multiUnderAvg;
+        const ownMax = Math.max(0, ownFair - ouEdgeReq);
+        barrierPass = ownP <= ownMax && (totalContracts <= 1 || ownAvg < ownFair);
+        barrierProb = 1 - ownP;
+        barrierDetail = `${ou.barrier === 0 ? "OVER 0" : "UNDER 9"} ${pctOf(ownP)} ≤ ${(ownMax * 100).toFixed(1)}% (against ${target})`;
       } else if (target > ou.barrier) {
         barrierPass = ou.pUnder >= reqUnderZone && multiUnderOk;
         barrierProb = ou.pUnder;
@@ -2048,7 +2057,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     );
     const is1sSymbol = input.symbol.startsWith("1HZ");
     const riseFall = this.computeDirection(
-      regimeGatesOk,
+      sessionEdgePass,
       !!input.navRules?.lorenzStable,
       settleStep,
       D,
@@ -2333,7 +2342,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       }
        } else if (market === "differs") {
       const differsCeiling = (input.navThresholds?.differsProbabilityCeilingPct ?? 12) / 100;
-      const differsColdGapMin = checkedRules.freshness ? 0 : (input.navThresholds?.differsColdGapMin ?? 5);
+      const differsColdGapMin = input.navRules?.freshness ? 0 : (input.navThresholds?.differsColdGapMin ?? 5);
       const targetColdGap = N - 1 - (this.buffer.lastIndexOf(targetDigit));
 
             // Configurable 5-tick cluster burst guard (default max 1 hit in last 5 ticks; set to 5 to disable)
