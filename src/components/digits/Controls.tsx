@@ -84,10 +84,10 @@ const MARKETS: { key: Market; label: string }[] = [
     }
   };
 
-  const commitLookback = (raw: string) => {
+    const commitLookback = (raw: string) => {
     const val = Math.floor(Number(raw));
     if (Number.isFinite(val) && val >= 2) {
-      const clamped = Math.min(5000, val);
+      const clamped = Math.min(2000, val);
       setLookbackDraft(String(clamped));
       if (clamped !== cfg.lookback) onChange({ lookback: clamped });
     } else {
@@ -139,10 +139,10 @@ const MARKETS: { key: Market; label: string }[] = [
           </select>
         </label>
          <label className="flex flex-col gap-1">
-          <span className="text-muted-foreground">Lookback (2-5000)</span>
+          <span className="text-muted-foreground">Lookback (2-2000)</span>
           <div className="flex gap-1">
           <input
-              type="number" min={2} max={5000} step={1}
+              type="number" min={2} max={2000} step={1}
               className="w-16 rounded border border-input bg-background px-2 py-1.5 font-mono"
               value={lookbackDraft}
               onChange={(e) => setLookbackDraft(e.target.value)}
