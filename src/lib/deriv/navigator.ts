@@ -876,7 +876,7 @@ export class DigitsEngine {
     public pushPrice(price: number): void {
     if (!Number.isFinite(price) || price <= 0) return;
     if (this.priceCount > 0) {
-      const delta = price - this.prices[(this.priceCount - 1) % 5000];
+      const delta = price - this.prices[(this.priceCount - 1) % 2000];
       if (Number.isFinite(delta)) {
         this.deltas[this.deltaCount % 2000] = delta;
         this.deltaCount++;
