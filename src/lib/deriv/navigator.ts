@@ -2981,7 +2981,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     botJump: number = 3,
     totalContracts: number = 1,
   ): DirectionBlock {
-    const avail = Math.min(this.deltaCount, this.bufferSize, 5000);
+    const avail = Math.min(this.deltaCount, this.bufferSize, 2000);
     const flat: DirectionBlock = {
       pRise: 0.5,
       pFall: 0.5,
