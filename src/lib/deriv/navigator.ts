@@ -3120,7 +3120,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     if (pAvail > durSpan + lagOffset + 4) {
       const pStart = this.priceCount - pAvail;
       for (let i = 0; i < pAvail - durSpan - lagOffset; i++) {
-        const moveA = this.prices[(pStart + i + durSpan) % 5000] - this.prices[(pStart + i) % 2000];
+        const moveA = this.prices[(pStart + i + durSpan) % 2000] - this.prices[(pStart + i) % 2000];
         const moveB = this.prices[(pStart + i + lagOffset + durSpan) % 2000] - this.prices[(pStart + i + lagOffset) % 2000];
         if (moveA > 0) {
           uPriceTotal++;
@@ -3137,7 +3137,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const fallPersistOk = pFallPersist >= 0.51;
 
     // 3. Dedicated Price-Increment (ΔS) Lorenz Attractor
-    const latestDelta = this.deltas[(this.deltaCount - 1) % 5000];
+    const latestDelta = this.deltas[(this.deltaCount - 1) % 2000];
     const prevPriceWingLeft = this.priceLorenzX < 0;
     if (advanceLorenz) {
       const sigma = 10.0;
