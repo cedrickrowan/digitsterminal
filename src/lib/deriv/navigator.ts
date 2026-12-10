@@ -3008,7 +3008,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     let priceRuns = 1;
     let prevSign = 0;
     for (let k = 0; k < avail; k++) {
-      const d = this.deltas[(startIdx + k) % 5000];
+      const d = this.deltas[(startIdx + k) % 2000];
       if (d > 0) {
         gainSum += d;
         upCount++;
@@ -3058,16 +3058,16 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const notOverstretched = netMicroStretchAtr <= 2.2;
 
       // 2b. Duration-Scaled Price Acceleration (v_fast over D ticks vs v_prev over prior D ticks) + OHLC Wick Guards
-    const pAvail = Math.min(this.priceCount, this.bufferSize, 5000);
+    const pAvail = Math.min(this.priceCount, this.bufferSize, 2000);
     const accelSpan = Math.max(2, Math.min(10, Math.floor(duration)));
     let accelRiseOk = true;
     let accelFallOk = true;
     let candleRiseOk = true;
     let candleFallOk = true;
     if (pAvail >= accelSpan * 2 + 1 && avgStepSize > 0) {
-      const pNow = this.prices[(this.priceCount - 1) % 5000];
-      const pMid = this.prices[(this.priceCount - 1 - accelSpan) % 5000];
-      const pOld = this.prices[(this.priceCount - 1 - accelSpan * 2) % 5000];
+      const pNow = this.prices[(this.priceCount - 1) % 2000];
+      const pMid = this.prices[(this.priceCount - 1 - accelSpan) % 2000];
+      const pOld = this.prices[(this.priceCount - 1 - accelSpan * 2) % 2000];
       const vFast = (pNow - pMid) / (accelSpan * avgStepSize);
       const vPrev = (pMid - pOld) / (accelSpan * avgStepSize);
       const accel = vFast - vPrev;
@@ -3076,11 +3076,11 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
 
       // Micro D-tick sub-minute OHLC candle (scaled to selected Duration D)
       const subTicks = Math.min(pAvail, Math.max(3, duration));
-      let subOpen = this.prices[(this.priceCount - subTicks) % 5000];
+      let subOpen = this.prices[(this.priceCount - subTicks) % 2000];
       let subHigh = subOpen;
       let subLow = subOpen;
       for (let i = 1; i < subTicks; i++) {
-        const px = this.prices[(this.priceCount - subTicks + i) % 5000];
+        const px = this.prices[(this.priceCount - subTicks + i) % 2000];
         if (px > subHigh) subHigh = px;
         if (px < subLow) subLow = px;
       }
@@ -3095,11 +3095,11 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       // Macro 1-minute OHLC bar context (60 ticks on 1s index, 30 ticks on 2s index)
       const oneMinTicks = Math.min(pAvail, is1sSymbol ? 60 : 30);
       if (oneMinTicks >= 10) {
-        let mOpen = this.prices[(this.priceCount - oneMinTicks) % 5000];
+        let mOpen = this.prices[(this.priceCount - oneMinTicks) % 2000];
         let mHigh = mOpen;
         let mLow = mOpen;
         for (let i = 1; i < oneMinTicks; i++) {
-          const px = this.prices[(this.priceCount - oneMinTicks + i) % 5000];
+          const px = this.prices[(this.priceCount - oneMinTicks + i) % 2000];
           if (px > mHigh) mHigh = px;
           if (px < mLow) mLow = px;
         }
@@ -3120,8 +3120,8 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     if (pAvail > durSpan + lagOffset + 4) {
       const pStart = this.priceCount - pAvail;
       for (let i = 0; i < pAvail - durSpan - lagOffset; i++) {
-        const moveA = this.prices[(pStart + i + durSpan) % 5000] - this.prices[(pStart + i) % 5000];
-        const moveB = this.prices[(pStart + i + lagOffset + durSpan) % 5000] - this.prices[(pStart + i + lagOffset) % 5000];
+        const moveA = this.prices[(pStart + i + durSpan) % 5000] - this.prices[(pStart + i) % 2000];
+        const moveB = this.prices[(pStart + i + lagOffset + durSpan) % 2000] - this.prices[(pStart + i + lagOffset) % 2000];
         if (moveA > 0) {
           uPriceTotal++;
           if (moveB > 0) uuPriceTrans++;
@@ -3170,7 +3170,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     let runLength = 0;
     let runDir: DirectionBlock["runDir"] = "FLAT";
     for (let k = avail - 1; k >= 0; k--) {
-      const d = this.deltas[(startIdx + k) % 5000];
+      const d = this.deltas[(startIdx + k) % 2000];
       if (d === 0) break;
       const dir = d > 0 ? "UP" : "DOWN";
       if (runDir === "FLAT") {
