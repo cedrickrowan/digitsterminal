@@ -79,7 +79,7 @@ export interface AppConfig {
   predictDigit: number;
   duration: number;
   stake: number;
-   /** Rolling lookback window in ticks (2..5000). */
+     /** Rolling lookback window in ticks (2..2000). */
   lookback: number;
   latencyOffsetMs: number;
   mode: Mode;
