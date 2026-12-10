@@ -62,7 +62,7 @@ import { SessionScorecard } from "./SessionScorecard";
 import type { EngineResult } from "@/lib/deriv/navigator";
 import { isFeedSafe, isNavigatorAlertEligible } from "@/lib/deriv/alertSafety";
 
-const MAX_BUFFER = 5000;
+const MAX_BUFFER = 2000;
 
 export default function DigitsApp() {
   const [cfg, setCfg] = useState<AppConfig>(() => loadConfig());
