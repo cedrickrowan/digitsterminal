@@ -2217,21 +2217,29 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       totalContracts,
     );
       
-       // Push master confluence feedback into your panel UI list (inverted for Differs)
-    const macroOppPass =
-      (!overUnder?.deadZone) &&
-      (parityEdge <= -0.015 || zoneEdge <= -0.015 || (targetOnBarrier && !overUnder?.deadZone));
+   // Push master confluence feedback into your panel UI list (inverted for Differs across C1..Max Contracts)
+    const oppParityOk =
+      !!evenOdd &&
+      parityEdge <= -0.015 &&
+      (totalContracts <= 1 || parityMultiEdge < 0);
+    const oppZoneOk =
+      !!overUnder &&
+      !overUnder.deadZone &&
+      !targetOnBarrier &&
+      zoneEdge <= -0.015 &&
+      (totalContracts <= 1 || zoneMultiEdge < 0);
+    const macroOppPass = oppParityOk && oppZoneOk;
     navRuleHits.push({
       rule: "macroConfluence",
       label: NAV_RULE_LABELS.macroConfluence,
       enabled: !!input.navRules?.macroConfluence,
       pass: market === "differs" ? macroOppPass : macroConfluencePass,
-      detail: market === "differs"
-        ? `Opp Parity:${parityEdge <= -0.015 ? "✓" : "·"} Zone(B${barrier}):${zoneEdge <= -0.015 ? "✓" : "·"}`
-        : overUnder?.deadZone
-          ? `Blocked: Dead Zone on Barrier ${barrier}`
-          : targetOnBarrier
-            ? `Blocked: Target ${targetDigit} = Barrier ${barrier}`
+      detail: overUnder?.deadZone
+        ? `Blocked: Dead Zone on Barrier ${barrier}`
+        : targetOnBarrier
+          ? `Blocked: Target ${targetDigit} = Barrier ${barrier}`
+          : market === "differs"
+            ? `Opp Parity:${oppParityOk ? `+${(-parityEdge * 100).toFixed(1)}%` : "✗"} · Opp ${targetIsOver ? `U${barrier}` : `O${barrier}`}:${oppZoneOk ? `+${(-zoneEdge * 100).toFixed(1)}%` : "✗"}`
             : `Parity:${parityMatch ? `+${(parityEdge * 100).toFixed(1)}%` : "✗"} · ${targetIsOver ? `O${barrier}` : `U${barrier}`}:${zoneMatch ? `+${(zoneEdge * 100).toFixed(1)}%` : "✗"}`,
     });
       
