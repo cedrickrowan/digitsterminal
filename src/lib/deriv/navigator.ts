@@ -728,11 +728,11 @@ export class DigitsEngine {
   private readonly buffer: Uint8Array;
   private count: number = 0;
 
-  // Price-increment (ΔS) ring for the Rise/Fall engine — kept strictly
+   // Price-increment (ΔS) ring for the Rise/Fall engine — kept strictly
   // separate from digit modulo arithmetic.
-  private readonly prices = new Float32Array(5000);
+  private readonly prices = new Float64Array(2000);
   private priceCount = 0;
-  private readonly deltas = new Float32Array(5000);
+  private readonly deltas = new Float64Array(2000);
   private deltaCount = 0;
 
   // Transition matrix M (10x10)
@@ -812,9 +812,10 @@ export class DigitsEngine {
   private readonly viterbi_pointer = new Int32Array(300);
 
     constructor(bufferSize: number = NAV_BUFFER_SIZE) {
-    const size = Math.round(clamp(bufferSize, 2, 5000));
+    const size = Math.round(clamp(bufferSize, 2, 2000));
     this.bufferSize = size;
     this.buffer = new Uint8Array(size);
+
 
     this.microWindow = Math.min(size, Math.round(clamp(size * 0.12, 8, 25)));
     this.tailWindow = Math.max(3, Math.round(size * 0.15));
@@ -877,11 +878,11 @@ export class DigitsEngine {
     if (this.priceCount > 0) {
       const delta = price - this.prices[(this.priceCount - 1) % 5000];
       if (Number.isFinite(delta)) {
-        this.deltas[this.deltaCount % 5000] = delta;
+        this.deltas[this.deltaCount % 2000] = delta;
         this.deltaCount++;
       }
     }
-    this.prices[this.priceCount % 5000] = price;
+    this.prices[this.priceCount % 2000] = price;
     this.priceCount++;
   }
 
@@ -907,10 +908,10 @@ export class DigitsEngine {
     this.deltas.fill(0);
     this.priceCount = 0;
     this.deltaCount = 0;
-    const available = Math.min(other.priceCount, 5000);
+    const available = Math.min(other.priceCount, 2000);
     const start = other.priceCount - available;
     for (let i = 0; i < available; i++) {
-      this.pushPrice(other.prices[(start + i) % 5000]);
+      this.pushPrice(other.prices[(start + i) % 2000]);
     }
   }
 
@@ -1320,9 +1321,9 @@ export class DigitsEngine {
    *  - evenodd: 2 parity states (0=even, 1=odd), R = 2
    *  - overunder: barrier zones (0=under, 1=tie, 2=over), R = 2 or 3
    *  - risefall: price-delta signs ΔS (0=down, 1=up), R = 2 */
-  private amiAtLag(k: number, market: Market = "matches", barrier: number = 4): number {
+    private amiAtLag(k: number, market: Market = "matches", barrier: number = 4): number {
     if (market === "risefall") {
-      const avail = Math.min(this.deltaCount, this.bufferSize, 5000);
+      const avail = Math.min(this.deltaCount, this.bufferSize, 2000);
       const nPairs = avail - k;
       if (nPairs < 20) return 0;
       const startIdx = this.deltaCount - avail;
@@ -1331,8 +1332,8 @@ export class DigitsEngine {
       this.margY.fill(0);
       let validPairs = 0;
       for (let i = 0; i < nPairs; i++) {
-        const dx = this.deltas[(startIdx + i) % 5000];
-        const dy = this.deltas[(startIdx + i + k) % 5000];
+        const dx = this.deltas[(startIdx + i) % 2000];
+        const dy = this.deltas[(startIdx + i + k) % 2000];
         if (dx === 0 || dy === 0) continue;
         const x = dx > 0 ? 1 : 0;
         const y = dy > 0 ? 1 : 0;
@@ -2716,11 +2717,8 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       sessionEdgePass &&
       !tieBlocked &&
       zoneClusteringOk &&
-      overWaveOk &&
-      overPersistOk &&
       futureOverClear &&
       overParityOk &&
-      overBreadthOk &&
       overRising &&
       barrier < 9 &&
       pOver >= requiredOverProb &&
@@ -2731,11 +2729,8 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       sessionEdgePass &&
       !tieBlocked &&
       zoneClusteringOk &&
-      underWaveOk &&
-      underPersistOk &&
       futureUnderClear &&
       underParityOk &&
-      underBreadthOk &&
       underRising &&
       barrier > 0 &&
       pUnder >= requiredUnderProb &&
@@ -2924,13 +2919,11 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const evenBreadthOk = activeEvenDigits >= 2;
     const oddBreadthOk = activeOddDigits >= 2;
 
-    const evenSafe =
+        const evenSafe =
       sessionEdgePass &&
       pairClusteringActive &&
       evenTripleOk &&
-      evenPersistOk &&
       futureEvenClear &&
-      evenBreadthOk &&
       evenRising &&
       pEven >= requiredParityProb &&
       momentumEven >= minMomentum &&
@@ -2940,9 +2933,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       sessionEdgePass &&
       pairClusteringActive &&
       oddTripleOk &&
-      oddPersistOk &&
       futureOddClear &&
-      oddBreadthOk &&
       oddRising &&
       pOdd >= requiredParityProb &&
       momentumOdd >= minMomentum &&
