@@ -232,7 +232,7 @@ self.onmessage = (e: MessageEvent<InMsg>) => {
       // dedicated throwaway engine (the live buffer is never touched).
       const digits = msg.digits.filter((d) => d >= 0 && d <= 9);
       let result: EngineResult | null = null;
-      const requestedLookback = Math.min(5000, Math.max(2, Math.round(msg.lookback ?? digits.length)));
+      const requestedLookback = Math.min(2000, Math.max(2, Math.round(msg.lookback ?? digits.length)));
       const targetLookback = Math.min(digits.length, requestedLookback);
       if (targetLookback >= 2) {
         const scanDigits = digits.slice(-targetLookback);
