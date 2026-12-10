@@ -3043,7 +3043,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     let microGain = 0;
     let microLoss = 0;
     for (let k = 0; k < microN; k++) {
-      const d = this.deltas[(microStart + k) % 5000];
+      const d = this.deltas[(microStart + k) % 2000];
       if (d > 0) microGain += d;
       else if (d < 0) microLoss += Math.abs(d);
     }
