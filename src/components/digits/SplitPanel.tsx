@@ -5,6 +5,7 @@ interface Props {
   nav: EngineResult | null;
   fallback: { pEven: number; pHigh: number; riseUp: number; riseDown: number; distribution?: number[] };
   barrier: number;
+  deadZonePct?: number;
   hot: number;
   cold: number;
   hotFreq: number[];
@@ -145,14 +146,14 @@ if (overUnder) {
   pTie = 0;
 }
 
-  const deadZone = overUnder ? overUnder.deadZone : pTie >= 0.10;
+    const deadZone = overUnder ? overUnder.deadZone : pTie * 100 >= (p.deadZonePct ?? 10);
   
   const pRise = direction ? direction.pRise : p.fallback.riseUp / Math.max(1, p.fallback.riseUp + p.fallback.riseDown);
   const pFall = direction ? direction.pFall : 1 - pRise;
 
   return (
     <div className="space-y-2 rounded-lg border border-border bg-card px-3 py-2">
-      <div className="text-[10px] uppercase tracking-widest text-cyan">Split analysis · horizon D={nav?.selectedDuration ?? "—"}</div>
+      <div className="text-[10px] uppercase tracking-widest text-cyan">Split analysis · horizon t+{nav?.settleStep ?? nav?.selectedDuration ?? "—"}</div>
       <Pair leftLabel="EVEN" leftPct={pEven} rightLabel="ODD" rightPct={pOdd} />
       <OverUnder3Way barrier={b} pUnder={pUnder} pTie={pTie} pOver={pOver} deadZone={deadZone} />
       <Pair leftLabel="RISE" leftPct={pRise} rightLabel="FALL" rightPct={pFall} />
