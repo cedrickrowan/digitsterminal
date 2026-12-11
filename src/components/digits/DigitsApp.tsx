@@ -929,8 +929,7 @@ export default function DigitsApp() {
         hmm: { state: "BALANCED_RANDOM" as const },
         weighted: new Array(10).fill(0.10),
         topDigit: 0,
-        router: null,
-              pre: {
+        pre: {
           forecasts: [],
           topDigit: 0,
           physics: {
