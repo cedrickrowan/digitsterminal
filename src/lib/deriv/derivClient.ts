@@ -246,7 +246,7 @@ export class DerivClient {
     let msg: any;
     try { msg = JSON.parse(raw); } catch { return; }
 
-    const isPoll = msg.req_id ? this.pollReqIds.delete(msg.req_id) : false;
+    const isPoll = (msg.req_id ? this.pollReqIds.delete(msg.req_id) : false) || msg.passthrough?.poll === true;
     let handled = false;
     if (msg.req_id && this.pending.has(msg.req_id)) {
       const cb = this.pending.get(msg.req_id)!;
@@ -402,7 +402,7 @@ export class DerivClient {
     this.stopPolling();
     const poll = () => {
       if (this.symbol !== symbol || this.generation !== gen) return;
-      const id = this.send({ ticks_history: symbol, end: "latest", count: 5, style: "ticks" });
+      const id = this.send({ ticks_history: symbol, end: "latest", count: 5, style: "ticks", passthrough: { poll: true } });
       if (id > 0) this.pollReqIds.add(id);
     };
     poll();
