@@ -1210,9 +1210,10 @@ export default function DigitsApp() {
           alertElapsedMs={navElapsed}
           nextTickInMs={countdownMs}
           purchaseInMs={purchaseInMs}
+          deadZonePct={cfg.navThresholds.deadZoneThresholdPct ?? 10}
         />
-              
-                        <PredictedDigit
+  
+         <PredictedDigit
           digit={cfg.predictDigit}
            confidence={
             cfg.market === "differs"
