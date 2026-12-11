@@ -146,23 +146,21 @@ return { side: `MATCH ${target}`, conf: targetProb, tone: "cyan", source: "navig
         source: "legacy",
       };
     }
-      case "overunder": {
+    case "overunder": {
       const pOver = p.ensemble.posterior.slice(p.barrier + 1).reduce((a, b) => a + b, 0);
       const pUnder = p.ensemble.posterior.slice(0, p.barrier).reduce((a, b) => a + b, 0);
       const pTie = p.ensemble.posterior[p.barrier] ?? 0;
       const tieLimit = (p.deadZonePct ?? 10) / 100;
-
-     if (p.barrier === 0) {
-        const pOver = 1 - pTie;
-        if (pTie >= tieLimit) return { side: "DEAD ZONE (0)", conf: pTie, tone: "magenta", source: "ensemble" };
-        return { side: "OVER 0", conf: pOver, tone: pOver >= 0.85 ? "cyan" : "neutral", source: "ensemble" };
+      if (p.barrier === 0) {
+        if (pTie >= tieLimit) return { side: "DEAD ZONE (0)", conf: pTie, tone: "magenta", source: "legacy" };
+        return { side: "OVER 0", conf: pOver, tone: "cyan", source: "legacy" };
       }
       if (p.barrier === 9) {
-        const pUnder = 1 - pTie;
-        if (pTie >= tieLimit) return { side: "DEAD ZONE (9)", conf: pTie, tone: "magenta", source: "ensemble" };
-        return { side: "UNDER 9", conf: pUnder, tone: pUnder >= 0.85 ? "cyan" : "neutral", source: "ensemble" };
+        if (pTie >= tieLimit) return { side: "DEAD ZONE (9)", conf: pTie, tone: "magenta", source: "legacy" };
+        return { side: "UNDER 9", conf: pUnder, tone: "magenta", source: "legacy" };
       }
-      if (pTie >= tieLimit) return { side: `DEAD ZONE (${p.barrier})`, conf: pTie, tone: "magenta", source: "ensemble" };
+      if (pTie >= tieLimit) {
+        return { side: `DEAD ZONE (${p.barrier})`, conf: pTie, tone: "magenta", source: "legacy" };
       }
       return pUnder >= pOver
         ? { side: `UNDER ${p.barrier}`, conf: pUnder, tone: "magenta", source: "legacy" }
