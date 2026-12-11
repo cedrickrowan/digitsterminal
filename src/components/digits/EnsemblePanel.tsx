@@ -20,6 +20,8 @@ interface Props {
   alertElapsedMs: number;
   nextTickInMs: number;
   purchaseInMs: number;
+  /** Dead Zone Tie Limit % from the UI (used only by the seeding fallback). */
+  deadZonePct?: number;
 }
 
 function Bar({ label, value, side }: { label: string; value: number; side: "left" | "right" }) {
@@ -49,8 +51,16 @@ function decisionFor(p: Props): { side: string; conf: number; tone: "cyan" | "ma
       const landing = nav.digits[target]?.landingProb ?? 0.1;
       return { side: `DIFFERS ${target}`, conf: 1 - landing, tone: "magenta", source: "navigator" };
     }
-        if (p.market === "overunder" && nav.overUnder) {
+  if (p.market === "overunder" && nav.overUnder) {
       const b = nav.overUnder;
+      if (b.deadZone) {
+        return {
+          side: `DEAD ZONE (${b.barrier})`,
+          conf: b.pTie,
+          tone: "magenta",
+          source: "navigator",
+        };
+      }
       if (b.barrier === 9) {
         return {
           side: b.rec === "HOLD" ? "HOLD" : `UNDER 9`,
@@ -140,17 +150,19 @@ return { side: `MATCH ${target}`, conf: targetProb, tone: "cyan", source: "navig
       const pOver = p.ensemble.posterior.slice(p.barrier + 1).reduce((a, b) => a + b, 0);
       const pUnder = p.ensemble.posterior.slice(0, p.barrier).reduce((a, b) => a + b, 0);
       const pTie = p.ensemble.posterior[p.barrier] ?? 0;
-      
+      const tieLimit = (p.deadZonePct ?? 10) / 100;
+
+     if (p.barrier === 0) {
+        const pOver = 1 - pTie;
+        if (pTie >= tieLimit) return { side: "DEAD ZONE (0)", conf: pTie, tone: "magenta", source: "ensemble" };
+        return { side: "OVER 0", conf: pOver, tone: pOver >= 0.85 ? "cyan" : "neutral", source: "ensemble" };
+      }
       if (p.barrier === 9) {
-        if (pTie >= 0.15) return { side: "HOLD (TIE LIKELY)", conf: pTie, tone: "magenta", source: "legacy" };
-        return { side: `UNDER 9`, conf: pUnder, tone: "magenta", source: "legacy" };
+        const pUnder = 1 - pTie;
+        if (pTie >= tieLimit) return { side: "DEAD ZONE (9)", conf: pTie, tone: "magenta", source: "ensemble" };
+        return { side: "UNDER 9", conf: pUnder, tone: pUnder >= 0.85 ? "cyan" : "neutral", source: "ensemble" };
       }
-      if (p.barrier === 0) {
-        if (pTie >= 0.15) return { side: "HOLD (TIE LIKELY)", conf: pTie, tone: "cyan", source: "legacy" };
-        return { side: `OVER 0`, conf: pOver, tone: "cyan", source: "legacy" };
-      }
-      if (pTie >= 0.10) {
-        return { side: `DEAD ZONE (${p.barrier})`, conf: pTie, tone: "magenta", source: "legacy" };
+      if (pTie >= tieLimit) return { side: `DEAD ZONE (${p.barrier})`, conf: pTie, tone: "magenta", source: "ensemble" };
       }
       return pUnder >= pOver
         ? { side: `UNDER ${p.barrier}`, conf: pUnder, tone: "magenta", source: "legacy" }
