@@ -266,10 +266,10 @@ function NavigatorPanelImpl({ result, alertElapsedMs, waiting, filled, size, mar
                   {result.navTargetDigit}
                 </div>
                 <div className="grid flex-1 grid-cols-2 gap-x-3 font-mono text-[10px] tabular-nums">
-                  <span className="text-muted-foreground">{market === "differs" ? "differs prob" : "multi-hit ≥2"}</span>
+                 <span className="text-muted-foreground">{market === "differs" ? "differs cluster" : "multi-hit ≥2"}</span>
                   <span className="text-right font-bold">
                     {market === "differs"
-                      ? pct(1 - (result.digits[result.navTargetDigit]?.landingProb ?? 0.1))
+                      ? pct(result.marketMultiContractProb)
                       : pct(result.digits[result.navTargetDigit]?.multiHitProb ?? 0)}
                   </span>
                   <span className="text-muted-foreground">landing t+{result.settleStep ?? result.selectedDuration}</span>
@@ -317,18 +317,22 @@ function NavigatorPanelImpl({ result, alertElapsedMs, waiting, filled, size, mar
           {market === "evenodd" && result.evenOdd && (
             <ParityView b={result.evenOdd} runsZ={result.runsZScore} duration={result.settleStep ?? result.selectedDuration} />
           )}
-          {market === "risefall" && result.riseFall && <DirectionView b={result.riseFall} duration={result.settleStep ?? result.selectedDuration} />}
+        {market === "risefall" && result.riseFall && <DirectionView b={result.riseFall} duration={result.settleStep ?? result.selectedDuration} />}
           {market !== "matches" && market !== "differs" && (
             <div className="mb-2 grid grid-cols-2 gap-x-3 font-mono text-[10px] tabular-nums">
-              <span className="text-muted-foreground">Edge vs chance</span>
+              <span className="text-muted-foreground">C1 edge vs chance</span>
               <span className={`text-right ${result.alertDecision === "READY / MANUAL ALERT" ? "text-success font-bold" : ""}`}>
                 {pct1(result.marketEdge)}
               </span>
-              <span className="text-muted-foreground">Rec probability</span>
-              <span className="text-right">{pct(result.marketRecProb)}</span>
+              <span className="text-muted-foreground">C1 / Cluster prob</span>
+              <span className="text-right">
+                {pct(result.marketRecProb)}
+                {Math.abs(result.marketMultiContractProb - result.marketRecProb) > 1e-4
+                  ? ` · ${pct(result.marketMultiContractProb)} cluster`
+                  : ""}
+              </span>
             </div>
           )}
-
           <div className="grid grid-cols-2 gap-x-4 gap-y-0.5">
             <Diag label="Runs Z (parity)" value={result.runsZScore.toFixed(2)} title="Wald–Wolfowitz runs test on even/odd" />
             <Diag label="Regime" value={result.regime.replace("_", " ").toLowerCase()} />
