@@ -1213,19 +1213,21 @@ export default function DigitsApp() {
           deadZonePct={cfg.navThresholds.deadZoneThresholdPct ?? 10}
         />
   
-         <PredictedDigit
+          <PredictedDigit
           digit={cfg.predictDigit}
            confidence={
-            cfg.market === "differs"
-              ? (navResult?.digits?.[cfg.predictDigit]?.landingProb !== undefined
-                  ? 1 - navResult.digits[cfg.predictDigit].landingProb
-                  : 0.90)
-              : (navResult?.digits?.[cfg.predictDigit]?.landingProb !== undefined
-                  ? navResult.digits[cfg.predictDigit].landingProb
-                  : (navResult?.marketRecProb !== undefined
-                      ? navResult.marketRecProb
-                      : Math.min(1, Number(context.weighted?.[cfg.predictDigit] ?? 0.10))))
+            navResult?.marketMultiContractProb !== undefined &&
+            (cfg.market === "matches" || cfg.market === "differs")
+              ? navResult.marketMultiContractProb
+              : cfg.market === "differs"
+                ? (navResult?.digits?.[cfg.predictDigit]?.landingProb !== undefined
+                    ? 1 - navResult.digits[cfg.predictDigit].landingProb
+                    : 0.90)
+                : (navResult?.digits?.[cfg.predictDigit]?.landingProb !== undefined
+                    ? navResult.digits[cfg.predictDigit].landingProb
+                    : Math.min(1, Number(context.weighted?.[cfg.predictDigit] ?? 0.10)))
           }
+
           matched={matched}
           armed={armed}
           highlight={Boolean(
