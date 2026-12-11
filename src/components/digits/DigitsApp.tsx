@@ -536,7 +536,6 @@ export default function DigitsApp() {
     totalTicksRef.current = 0;
     sessionStartTickRef.current = 0;
     lastPriceRef.current = 0;
-    confRef.current = 0;
     pendingTicksRef.current = [];
     pendingSimRef.current = [];
     setNavResult(null);
