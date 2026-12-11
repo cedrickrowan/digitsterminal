@@ -1,13 +1,15 @@
 import { memo } from "react";
+import type { Market } from "@/lib/deriv/types";
 
 interface Props {
   digit: number;
+  market?: Market;
   entryPrice: number | null;
   lastPrice: number | null;
   matched: boolean;
   armed: boolean;
   confidence?: number; // 0..1
-  highlight?: boolean; // green when conf >= 0.7 on matches
+  highlight?: boolean;
   pip?: number;
 }
 
@@ -22,7 +24,7 @@ function PriceView({ value, pip }: { value: number | null; pip: number }) {
   );
 }
 
-function PredictedDigitImpl({ digit, entryPrice, lastPrice, matched, armed, confidence = 0, highlight = false, pip = 2 }: Props) {
+function PredictedDigitImpl({ digit, market = "matches", entryPrice, lastPrice, matched, armed, confidence = 0, highlight = false, pip = 2 }: Props) {
   const showGreen = highlight || matched;
   return (
     <div
@@ -68,9 +70,11 @@ function PredictedDigitImpl({ digit, entryPrice, lastPrice, matched, armed, conf
         <div className="font-mono tabular-nums">
           Last: <PriceView value={lastPrice} pip={pip} />
         </div>
-        <div className={`mt-1 font-semibold ${showGreen ? "text-success" : "text-muted-foreground"}`}>
+       <div className={`mt-1 font-semibold ${showGreen ? "text-success" : "text-muted-foreground"}`}>
           {highlight
-            ? "HIGH CONFIDENCE · ENTRY ZONE"
+            ? market === "differs"
+              ? "READY · DIFFERS ENTRY ZONE"
+              : "READY · MATCHES ENTRY ZONE"
             : entryPrice == null
               ? armed
                 ? "Armed · waiting for trigger…"
