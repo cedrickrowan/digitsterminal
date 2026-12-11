@@ -1948,9 +1948,9 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const rawMaxContracts = input.navThresholds?.maxContracts;
     const totalContracts = Number.isFinite(rawMaxContracts) ? Math.min(20, Math.max(1, Math.floor(rawMaxContracts!))) : 5;
 
-       for (let d = 0; d < 10; d++) {
+     for (let d = 0; d < 10; d++) {
       const landingProb = this.TSettle[currOffset + d];
-      const atLeastOneHitProb = totalContracts <= 1 && (entryDelay > 0 || botJump > 0)
+      const atLeastOneHitProb = totalContracts <= 1
         ? landingProb
         : this.computeHitCountProb(currDigit, d, D, 1, this.dpHitA, this.dpHitB, botJump, entryDelay, totalContracts);
 
