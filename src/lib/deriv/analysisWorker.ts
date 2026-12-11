@@ -305,10 +305,10 @@ self.onmessage = (e: MessageEvent<InMsg>) => {
       post({ type: "scanResult", id: msg.id, symbol: msg.symbol, rttMs: msg.rttMs, result });
       break;
     }
-   case "tick": {
+      case "tick": {
        lastTickMeta = { digit: msg.digit, ts: msg.ts, tickId: msg.tickId, quote: msg.quote, pip: msg.pip, rttMs: msg.rttMs };
        lastCfg = msg.cfg;
-      const activeLookback = Math.max(20, Math.round(msg.cfg.lookback || 100));
+      const activeLookback = Math.max(2, Math.round(msg.cfg.lookback || 100));
       if (!engine) engine = new DigitEngine(activeLookback);
       engine.push(msg.digit, msg.ts);
       const report = engine.analyze(msg.cfg);
