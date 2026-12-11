@@ -128,22 +128,6 @@ export function markov2(window: number[]): { dist: (a: number, b: number) => num
   };
 }
 
-export function twoTickFollowups(
-  window: number[],
-  a: number,
-  b: number,
-): { counts: number[]; total: number; probs: number[] } {
-  const counts = new Array(10).fill(0);
-  let total = 0;
-  for (let i = 0; i < window.length - 2; i++) {
-    if (window[i] === a && window[i + 1] === b) {
-      counts[window[i + 2]]++;
-      total++;
-    }
-  }
-  const probs = counts.map((c) => (total ? c / total : 0));
-  return { counts, total, probs };
-}
 
 // Empirical D-tick sequence follow-up: given the trailing `pattern` digits
 // (the last D observations, or as many as exist), tally which digit appears
