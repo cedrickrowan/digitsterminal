@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Subject } from "rxjs";
-import { DerivClient, decimalsForSymbol, type AuthInfo, type ConnState, type ContractType } from "@/lib/deriv/derivClient";
+import { DerivClient, decimalsForSymbol, type AuthInfo, type ConnState } from "@/lib/deriv/derivClient";
 import { fetchScanHistories } from "@/lib/deriv/scanner";
 import { SYMBOLS } from "@/lib/deriv/types";
 import { DigitRing, FloatRing } from "@/lib/deriv/ring";
@@ -23,12 +23,9 @@ import {
   topNgrams,
   sequenceFollowups,
 } from "@/lib/deriv/stats";
-// eslint-disable-next-line @typescript-eslint/no-duplicate-imports
-import { allRulesAgree, enabledRuleCount, evaluateRules } from "@/lib/deriv/triggers";
 import type { EngineReport } from "@/lib/deriv/engine";
 import {
   applyContextWeights,
-  buildSignalRouter,
   hmmState,
   poissonClusterWeights,
   priceEma,
@@ -111,10 +108,8 @@ export default function DigitsApp() {
   const [openEntry, setOpenEntry] = useState<{ price: number; tick: number } | null>(null);
   const [matched, setMatched] = useState(false);
   const [, forceRender] = useState(0);
-  const [token, setToken] = useState<string>(() => loadToken());
-  const [auth, setAuth] = useState<AuthInfo | null>(null);
-  const [buyBusy, setBuyBusy] = useState(false);
-  const [lastBuyResult, setLastBuyResult] = useState<string>("");
+  const [token] = useState<string>(() => loadToken());
+  const [, setAuth] = useState<AuthInfo | null>(null);
 
   // ---- Persistent circular byte buffers (never touched by React renders) ----
   const bufRef = useRef<DigitRing | null>(null);
@@ -134,7 +129,6 @@ export default function DigitsApp() {
   const sessionStartTickRef = useRef(0);
   const lastPriceRef = useRef(0);
   const pingMedianRef = useRef<number[]>([]);
-  const confRef = useRef(0);
   const healthRef = useRef<NetHealth>("yellow");
   const clientRef = useRef<DerivClient | null>(null);
   const cfgRef = useRef(cfg);
@@ -152,8 +146,7 @@ export default function DigitsApp() {
     barrier: number;
     side?: "OVER" | "UNDER" | "EVEN" | "ODD" | "RISE" | "FALL";
   }>>([]);
-  const lastSignalTickRef = useRef(-100);
-  const renderScheduled = useRef(false);
+    const renderScheduled = useRef(false);
   // Background analysis engine (Web Worker) + reactive tick stream
   const workerRef = useRef<Worker | null>(null);
   const tickStreamRef = useRef<Subject<{ digit: number; ts: number; tickId: number; rtt: number; quote: number; pip: number }> | null>(null);
@@ -546,7 +539,6 @@ export default function DigitsApp() {
     confRef.current = 0;
     pendingTicksRef.current = [];
     pendingSimRef.current = [];
-    lastSignalTickRef.current = 0;
     setNavResult(null);
     navReadyAtRef.current = 0;
     navWasReadyRef.current = false;
@@ -560,7 +552,6 @@ export default function DigitsApp() {
     scheduleRender();
   }, [cancelLeadUpFire, scheduleRender]);
   
-  const evaluateAndMaybeFire = useCallback(() => {}, []);
   
     const resolveSims = useCallback((tickDigit: number, tickPrice: number, tickIdx: number) => {
     const remaining: typeof pendingSimRef.current = [];
@@ -785,8 +776,7 @@ export default function DigitsApp() {
                 quote: item.quote,
                 pip: pipSize,
               });
-              resolveSims(item.digit, item.quote, item.tickId);
-              if (!item.isStale) evaluateAndMaybeFire();
+           resolveSims(item.digit, item.quote, item.tickId);
             }
             scheduleRender();
           });
@@ -815,7 +805,7 @@ export default function DigitsApp() {
     clientRef.current = client;
     client.connect();
     if (token) client.setToken(token);
-  }, [cancelLeadUpFire, evaluateAndMaybeFire, pushSignal, resolveSims, scheduleRender, token]);
+    }, [cancelLeadUpFire, pushSignal, resolveSims, scheduleRender, token]);
 
   const handleDisconnect = useCallback(() => {
     cancelLeadUpFire();
@@ -980,27 +970,10 @@ export default function DigitsApp() {
       : ctxWeighted;
     let topDigit = 0;
     for (let i = 1; i < 10; i++) if (weighted[i] > weighted[topDigit]) topDigit = i;
-    const router = buildSignalRouter(weighted, derived.split.pEven, {
-      up: derived.rf.up,
-      down: derived.rf.down,
-    });
-    return { ema, vol, hmm, weighted, topDigit, router, pre };
+    return { ema, vol, hmm, weighted, topDigit, pre };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tickKey, derived, cfg.symbol, cfg.duration]);
-
-  // Router payload is kept as a live diagnostic even though the UI shell
-  // does not surface it — downstream consumers (worker, logs) read it.
-  void context.router;
-
-  // Live fused confidence used by the alert gate (market aware).
-  const gateConf = Math.min(
-    1,
-    (cfg.market === "matches"
-      ? (context.weighted[cfg.predictDigit] ?? 0)
-      : (context.weighted[context.topDigit] ?? 0)) * (engineReport?.confidenceAdjust ?? 1),
-  );
-  confRef.current = gateConf;
-
+ 
 
   // Use null sentinel so digit 0 is never confused with "no data". All downstream
   // checks must use strict null/undefined comparisons (digit !== null && digit !== undefined),
@@ -1091,42 +1064,6 @@ export default function DigitsApp() {
     }
   }, []);
 
-  const applyToken = useCallback(() => {
-    saveToken(token);
-    clientRef.current?.setToken(token);
-  }, [token]);
-
-  const clearToken = useCallback(() => {
-    setToken("");
-    saveToken("");
-    clientRef.current?.setToken(null);
-    setAuth(null);
-  }, []);
-
-  const handleBuy = useCallback(
-    async (contractType: ContractType, barrier?: number) => {
-      if (!clientRef.current || !auth) return;
-      setBuyBusy(true);
-      setLastBuyResult("Sending order…");
-      const res = await clientRef.current.buy({
-        contractType,
-        symbol: cfg.symbol,
-        stake: cfg.stake,
-        durationTicks: cfg.duration,
-        barrier,
-        currency: auth.currency,
-      });
-      setBuyBusy(false);
-      if (res.ok) {
-        setLastBuyResult(
-          `✓ ${contractType}${barrier !== undefined ? " " + barrier : ""} · stake ${res.buyPrice?.toFixed(2)} · payout ${res.payout?.toFixed(2)}`,
-        );
-      } else {
-        setLastBuyResult(`✗ ${res.error}`);
-      }
-    },
-    [auth, cfg.symbol, cfg.stake, cfg.duration],
-  );
 
   return (
     <div className={`min-h-screen p-3 mx-auto max-w-6xl text-foreground ${flash ? "ring-4 ring-magenta" : ""}`}>
