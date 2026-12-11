@@ -1213,8 +1213,9 @@ export default function DigitsApp() {
           deadZonePct={cfg.navThresholds.deadZoneThresholdPct ?? 10}
         />
   
-          <PredictedDigit
+         <PredictedDigit
           digit={cfg.predictDigit}
+          market={cfg.market}
            confidence={
             navResult?.marketMultiContractProb !== undefined &&
             (cfg.market === "matches" || cfg.market === "differs")
@@ -1280,6 +1281,7 @@ export default function DigitsApp() {
             distribution: derived.win.length > 0 ? derived.freq.map((c) => c / derived.win.length) : undefined,
           }}
           barrier={cfg.barrier}
+          deadZonePct={cfg.navThresholds.deadZoneThresholdPct ?? 10}
           hot={derived.hc.hot}
           cold={derived.hc.cold}
           hotFreq={derived.hc.freq}
