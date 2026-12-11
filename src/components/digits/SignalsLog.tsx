@@ -52,7 +52,7 @@ function SignalsLogImpl({ signals }: { signals: Signal[] }) {
                 <span>
                   Entry: {formatSpot(s.entryPrice, s.pip) ?? "—"}
                   {" → "}
-                  Exit: {formatSpot(s.exitPrice, s.pip) ?? (s.result ? "—" : "pending…")}
+                 Exit: {formatSpot(s.exitPrice, s.pip) ?? (s.result || s.reason?.includes("voided") ? "—" : "pending…")}
                 </span>
                 <span>
                   {s.resolvedDigit !== undefined
