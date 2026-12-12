@@ -142,9 +142,10 @@ export interface EngineResult {
   tripleProb: number;
   threeHitProb: number;
 
-  // Statistical Diagnostics (scaled to the dynamic buffer)
+    // Statistical Diagnostics (scaled to the dynamic buffer)
   bufferSize: number;
   bufferFilled: number;
+  microWindow: number;
   runsZScore: number;
   klDivergence: number;
   ksDrift: number;
@@ -817,8 +818,9 @@ export class DigitsEngine {
     this.buffer = new Uint8Array(size);
 
 
-    this.microWindow = Math.min(size, Math.round(clamp(size * 0.12, 8, 25)));
+    this.microWindow = Math.min(size, Math.max(2, Math.round(size * 0.12)));
     this.tailWindow = Math.max(3, Math.round(size * 0.15));
+
 
     this.recentWindow = size <= 25 ? 3 : 4;
     this.countWindow = clamp(Math.round(size * 0.12), 3, 12);
@@ -2476,6 +2478,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       threeHitProb: digitMetrics[topPick].threeHitProb,
       bufferSize: this.bufferSize,
       bufferFilled: this.count,
+      microWindow: this.microWindow,
       runsZScore: zRun,
       klDivergence: dKl,
       ksDrift,
