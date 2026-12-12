@@ -61,11 +61,19 @@ function decisionFor(p: Props): { side: string; conf: number; tone: "cyan" | "ma
           source: "navigator",
         };
       }
-      if (b.barrier === 9) {
+     if (b.barrier === 9) {
         return {
           side: b.rec === "HOLD" ? "HOLD" : `UNDER 9`,
           conf: b.pUnder,
           tone: "magenta",
+          source: "navigator",
+        };
+      }
+      if (b.barrier === 0) {
+        return {
+          side: b.rec === "HOLD" ? "HOLD" : `OVER 0`,
+          conf: b.pOver,
+          tone: "cyan",
           source: "navigator",
         };
       }
