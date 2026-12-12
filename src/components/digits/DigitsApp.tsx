@@ -892,9 +892,9 @@ export default function DigitsApp() {
     const h20 = shannonEntropy(frequencies(win20), win20.length);
     const h50 = shannonEntropy(frequencies(win50), win50.length);
     const h100 = shannonEntropy(f100, win100.length);
-    return {
+   return {
       freq, win, win20, win50, win100,
-      chi: chiSquaredUniform(f100, win100.length),
+      chi: chiSquaredUniform(freq, win.length),
       chiIndep,
       h20, h50, h100,
       hZ20: entropyZ(h20, win20.length),
@@ -1129,9 +1129,18 @@ export default function DigitsApp() {
             <div className="font-mono text-4xl font-extrabold text-cyan tabular-nums">{lastDigit !== null ? lastDigit : "—"}</div>
           </div>
         </div>
-         <EnsemblePanel
+        <EnsemblePanel
           nav={navResult}
-          ensemble={derived.ens}
+          ensemble={
+            navResult && navResult.digits.length === 10
+              ? {
+                  ...derived.ens,
+                  posterior: navResult.digits.map((d) => d.landingProb),
+                  topDigit: navResult.topDigit,
+                  confidence: navResult.digits[navResult.topDigit]?.landingProb ?? derived.ens.confidence,
+                }
+              : derived.ens
+          }
           market={cfg.market}
           barrier={cfg.barrier}
           predictDigit={cfg.predictDigit}
@@ -1147,7 +1156,6 @@ export default function DigitsApp() {
           purchaseInMs={purchaseInMs}
           deadZonePct={cfg.navThresholds.deadZoneThresholdPct ?? 10}
         />
-  
          <PredictedDigit
           digit={cfg.predictDigit}
           market={cfg.market}
@@ -1221,9 +1229,8 @@ export default function DigitsApp() {
           cold={derived.hc.cold}
           hotFreq={derived.hc.freq}
         />
-
-        <RecentTicks digits={buf} />
-        <MarkovMatrix matrix={derived.mk} lastDigit={lastDigit} predict={context.topDigit} />
+      <RecentTicks digits={buf} />
+        <MarkovMatrix matrix={derived.mk} lastDigit={lastDigit} predict={cfg.predictDigit} />
         <PatternsPanel
           bigrams={derived.bigrams}
           trigrams={derived.trigrams}
@@ -1235,6 +1242,7 @@ export default function DigitsApp() {
         />
         <StatsPanel
           chi={derived.chi}
+          lookback={derived.win.length}
           h20={derived.h20}
           h50={derived.h50}
           h100={derived.h100}
