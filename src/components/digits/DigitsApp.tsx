@@ -1129,18 +1129,9 @@ export default function DigitsApp() {
             <div className="font-mono text-4xl font-extrabold text-cyan tabular-nums">{lastDigit !== null ? lastDigit : "—"}</div>
           </div>
         </div>
-        <EnsemblePanel
+       <EnsemblePanel
           nav={navResult}
-          ensemble={
-            navResult && navResult.digits.length === 10
-              ? {
-                  ...derived.ens,
-                  posterior: navResult.digits.map((d) => d.landingProb),
-                  topDigit: navResult.topDigit,
-                  confidence: navResult.digits[navResult.topDigit]?.landingProb ?? derived.ens.confidence,
-                }
-              : derived.ens
-          }
+          ensemble={derived.ens}
           market={cfg.market}
           barrier={cfg.barrier}
           predictDigit={cfg.predictDigit}
