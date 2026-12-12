@@ -2293,7 +2293,16 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       marketEdge = trueLandingProb - 0.10; // Edge over the 10% uniform random floor
       marketScore = Math.max(0, marketEdge);
     }
-    let marketMultiContractProb = marketRecProb;
+    const ouFairSingle =
+      overUnder?.rec === "UNDER"
+        ? clamp(barrier / 10, 0, 1)
+        : clamp((9 - barrier) / 10, 0, 1);
+    let marketMultiContractProb =
+      market === "overunder" && overUnder && overUnder.rec !== "HOLD"
+        ? ouFairSingle
+        : market === "risefall"
+          ? 0.5
+          : marketRecProb;
     if (market === "matches") {
       marketMultiContractProb = digitMetrics[targetDigit].atLeastOneHitProb;
     } else if (totalContracts > 1) {
@@ -2317,17 +2326,9 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
           totalContracts,
         );
       } else if (market === "overunder" && overUnder && overUnder.rec !== "HOLD") {
-        const wantOver = overUnder.rec === "OVER";
-        marketMultiContractProb = this.computeSetAtLeastOnce(
-          currDigit,
-          (y) => (wantOver ? y > barrier : y < barrier),
-          D,
-          botJump,
-          entryDelay,
-          totalContracts,
-        );
+        marketMultiContractProb = 1 - Math.pow(1 - ouFairSingle, totalContracts);
       } else {
-        marketMultiContractProb = 1 - Math.pow(Math.max(0, Math.min(1, 1 - marketRecProb)), totalContracts);
+        marketMultiContractProb = 1 - Math.pow(0.5, totalContracts);
       }
     }
         
