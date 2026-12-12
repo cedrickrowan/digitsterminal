@@ -69,14 +69,6 @@ function decisionFor(p: Props): { side: string; conf: number; tone: "cyan" | "ma
           source: "navigator",
         };
       }
-      if (b.barrier === 0) {
-        return {
-          side: b.rec === "HOLD" ? "HOLD" : `OVER 0`,
-          conf: b.pOver,
-          tone: "cyan",
-          source: "navigator",
-        };
-      }
 
       if (b.rec === "HOLD") {
         const leadUnder = b.pUnder >= b.pOver;
