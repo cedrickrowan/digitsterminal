@@ -334,10 +334,10 @@ function NavigatorPanelImpl({ result, alertElapsedMs, waiting, filled, size, mar
             </div>
           )}
           <div className="grid grid-cols-2 gap-x-4 gap-y-0.5">
-            <Diag label="Runs Z (parity)" value={result.runsZScore.toFixed(2)} title="Wald–Wolfowitz runs test on even/odd" />
+          <Diag label="Runs Z (parity)" value={result.runsZScore.toFixed(2)} title="Wald–Wolfowitz runs test on even/odd" />
             <Diag label="Regime" value={result.regime.replace("_", " ").toLowerCase()} />
             <Diag
-              label={`KL (${Math.min(result.bufferSize, Math.round(Math.min(25, Math.max(8, result.bufferSize * 0.12))))}-tick)`}
+              label={`KL (${result.microWindow}-tick)`}
               value={result.klDivergence.toFixed(3)}
               title="KL divergence vs uniform, micro window"
             />
