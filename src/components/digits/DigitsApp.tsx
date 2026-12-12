@@ -162,9 +162,10 @@ export default function DigitsApp() {
   const [scanning, setScanning] = useState(false);
   const scanningRef = useRef(false);
   const scanPendingRef = useRef(0);
-  const navReadyAtRef = useRef(0); // performance.now() of the last READY alert
+   const navReadyAtRef = useRef(0); // performance.now() of the last READY alert
   const navWasReadyRef = useRef(false);
   const navResultRef = useRef<EngineResult | null>(null);
+  const lastAppliedNavTickIdRef = useRef(0);
   // Execution diagnostics — post-tick timing variance vs the scheduled fire.
   const [execDiag, setExecDiag] = useState<string[]>([]);
   const nextFireAtRef = useRef<number>(0); // performance.now() target for next scheduled fire
@@ -349,9 +350,10 @@ export default function DigitsApp() {
         }
         return;
       }
-     if (e.data?.type === "nav") {
+      if (e.data?.type === "nav") {
         const nav = e.data.result ?? null;
-        if (nav && nav.tickId !== totalTicksRef.current) return;
+        if (nav && nav.tickId > 0 && nav.tickId < lastAppliedNavTickIdRef.current) return;
+        if (nav && nav.tickId > 0) lastAppliedNavTickIdRef.current = nav.tickId;
         if (nav) {
           setNavStatus({ filled: nav.bufferFilled, size: nav.bufferSize });
         }
@@ -542,6 +544,7 @@ export default function DigitsApp() {
     navReadyAtRef.current = 0;
     navWasReadyRef.current = false;
     navResultRef.current = null;
+    lastAppliedNavTickIdRef.current = 0;
     cancelLeadUpFire();
     setOpenEntry(null);
     setMatched(false);
