@@ -95,6 +95,7 @@ export interface OverUnderBlock {
   rec: "OVER" | "UNDER" | "HOLD";
   prob: number; // horizon probability of the recommended side
   velocity: number; // momentum (ΔP) of the recommended side
+  holdReason: string;
 }
 
 export interface ParityBlock {
@@ -108,6 +109,7 @@ export interface ParityBlock {
   rec: "EVEN" | "ODD" | "HOLD";
   prob: number;
   velocity: number;
+  holdReason: string;
 }
 
 export interface DirectionBlock {
@@ -123,6 +125,7 @@ export interface DirectionBlock {
   rec: "RISE" | "FALL" | "HOLD";
   prob: number;
   velocity: number;
+  holdReason: string;
 }
 
 export interface EngineResult {
@@ -2786,6 +2789,34 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
         velocity = momentumUnder;
       }
     }
+    const ouReasons: string[] = [];
+    if (deadZone) {
+      ouReasons.push(`Dead zone P(=${barrier}) ${(pTie * 100).toFixed(1)}% ≥ ${(tieLimit * 100).toFixed(1)}%`);
+    } else {
+      const leadOver = barrier === 0 || (barrier < 9 && (pOver - fairOver) >= (pUnder - fairUnder));
+      const sideLabel = leadOver ? `OVER ${barrier}` : `UNDER ${barrier}`;
+      const pSide = leadOver ? pOver : pUnder;
+      const reqSide = leadOver ? requiredOverProb : requiredUnderProb;
+      const momSide = leadOver ? momentumOver : momentumUnder;
+      const futureOk = leadOver ? futureOverClear : futureUnderClear;
+      const parityOk = leadOver ? overParityOk : underParityOk;
+      const trendOk = leadOver ? overRising : underRising;
+      if (pSide < reqSide) ouReasons.push(`${sideLabel} ${(pSide * 100).toFixed(1)}% < req ${(reqSide * 100).toFixed(1)}%`);
+      if (momSide < minMomentum) ouReasons.push(`ΔP ${(momSide * 100).toFixed(1)}% < min +${(minMomentum * 100).toFixed(1)}%`);
+      else if (momSide > maxMomentum) ouReasons.push(`ΔP +${(momSide * 100).toFixed(1)}% > max +${(maxMomentum * 100).toFixed(1)}%`);
+      if (!zoneClusteringOk) ouReasons.push(`Whipsaw Runs Z ${zoneRunsZ.toFixed(2)} ≥ 1.75`);
+      if (!futureOk) ouReasons.push(`C2..C${totalContracts} stride edge weak`);
+      if (!parityOk) ouReasons.push(`Parity confluence < ${parityTargetPct}%`);
+      if (!trendOk) ouReasons.push(`Trend Gate: ${sideLabel} not rising`);
+      if (!sessionEdgePass) ouReasons.push(`Session Edge Gate blocked`);
+    }
+    const holdReason =
+      rec !== "HOLD"
+        ? `${rec} ${barrier} · ${(prob * 100).toFixed(1)}% ≥ req ${((rec === "OVER" ? requiredOverProb : requiredUnderProb) * 100).toFixed(1)}% · ΔP +${(velocity * 100).toFixed(1)}%`
+        : ouReasons.length > 0
+          ? ouReasons.join(" · ")
+          : "Waiting for edge";
+
     return {
       barrier,
       pOver,
@@ -2801,6 +2832,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       rec,
       prob,
       velocity,
+      holdReason,
     };
    }
     /** Even/Odd horizon engine (v3): P(Even) = Σ_{even d} [M^D]_{s0,d} via
@@ -2974,8 +3006,31 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
         velocity = momentumOdd;
       }
     }
+    const parReasons: string[] = [];
+    const leadEven = pEven >= pOdd;
+    const pSide = leadEven ? pEven : pOdd;
+    const sideLabel = leadEven ? "EVEN" : "ODD";
+    const momSide = leadEven ? momentumEven : momentumOdd;
+    const tripleOk = leadEven ? evenTripleOk : oddTripleOk;
+    const futureOk = leadEven ? futureEvenClear : futureOddClear;
+    const trendOk = leadEven ? evenRising : oddRising;
+    if (!tripleOk) parReasons.push(`Need ${minWaveRun}..${maxWaveRun} ${sideLabel} streak (now ${parityTripleRun})`);
+    if (pSide < requiredParityProb) parReasons.push(`${sideLabel} ${(pSide * 100).toFixed(1)}% < req ${(requiredParityProb * 100).toFixed(1)}%`);
+    if (momSide < minMomentum) parReasons.push(`ΔP ${(momSide * 100).toFixed(1)}% < min +${(minMomentum * 100).toFixed(1)}%`);
+    else if (momSide > maxMomentum) parReasons.push(`ΔP +${(momSide * 100).toFixed(1)}% > max +${(maxMomentum * 100).toFixed(1)}%`);
+    if (!pairClusteringActive) parReasons.push(`Choppy alternation Runs Z ${runsZScore.toFixed(2)} > 0.50`);
+    if (!futureOk) parReasons.push(`C2..C${totalContracts} stride < 50%`);
+    if (!trendOk) parReasons.push(`Trend Gate: ${sideLabel} not rising`);
+    if (!sessionEdgePass) parReasons.push(`Session Edge Gate blocked`);
 
-   return { pEven, pOdd, baselineEven, momentumEven, momentumOdd, evenTrend, oddTrend, rec, prob, velocity };
+    const holdReason =
+      rec !== "HOLD"
+        ? `${rec} · ${(prob * 100).toFixed(1)}% ≥ req ${(requiredParityProb * 100).toFixed(1)}% · ${parityTripleRun}× streak · ΔP +${(velocity * 100).toFixed(1)}%`
+        : parReasons.length > 0
+          ? parReasons.join(" · ")
+          : "Waiting for parity wave";
+
+   return { pEven, pOdd, baselineEven, momentumEven, momentumOdd, evenTrend, oddTrend, rec, prob, velocity, holdReason };
    }
 
     /** Rise/Fall direction engine (v3): pure price-increment analysis —
@@ -3007,6 +3062,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       rec: "HOLD",
       prob: 0,
       velocity: 0,
+      holdReason: "Seeding price deltas (< 5 moves)",
     };
     if (avail < 5) return flat;
 
@@ -3285,6 +3341,35 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       }
     }
 
+        const dirReasons: string[] = [];
+    const leadRise = pRise >= pFall;
+    const sideLabel = leadRise ? "RISE" : "FALL";
+    const pSide = leadRise ? pRise : pFall;
+    const momSide = leadRise ? momentumRise : momentumFall;
+    const reqSide = 0.5 + minEdgeRequired;
+    if (runDir === "FLAT" || runLength < minPriceRun || runLength > maxPriceRun) {
+      dirReasons.push(`Need ${minPriceRun}..${maxPriceRun} ${sideLabel} run (now ${runDir} ×${runLength})`);
+    }
+    if (!latestStepStrong) dirReasons.push(`Last step < 0.75× ATR`);
+    if (leadRise ? !accelRiseOk : !accelFallOk) dirReasons.push(`Price momentum decelerating`);
+    if (leadRise ? !candleRiseOk : !candleFallOk) dirReasons.push(`Rejection wick > 35%`);
+    if (pSide < reqSide) dirReasons.push(`${sideLabel} ${(pSide * 100).toFixed(1)}% < req ${(reqSide * 100).toFixed(1)}%`);
+    if (momSide < minMomentum) dirReasons.push(`ΔP ${(momSide * 100).toFixed(1)}% < min +${(minMomentum * 100).toFixed(1)}%`);
+    if (!notOverstretched) dirReasons.push(`Overstretched (${netMicroStretchAtr.toFixed(1)} ATR > 2.2)`);
+    if (leadRise ? !risePersistOk : !fallPersistOk) dirReasons.push(`D-tick persistence < 51%`);
+    if (!priceClusteringOk) dirReasons.push(`Price whipsaw Runs Z ${priceRunsZ.toFixed(2)} > 0.50`);
+    if (leadRise ? !futureRiseClear : !futureFallClear) dirReasons.push(`C2..C${totalContracts} stride edge weak`);
+    if (leadRise ? !lorenzRiseOk : !lorenzFallOk) dirReasons.push(`Lorenz price wing unstable`);
+    if (leadRise ? !riseRising : !fallRising) dirReasons.push(`Trend Gate: ${sideLabel} not rising`);
+    if (!gatesPass) dirReasons.push(`Session Edge Gate blocked`);
+
+    const holdReason =
+      rec !== "HOLD"
+        ? `${rec} · ${(prob * 100).toFixed(1)}% ≥ req ${(reqSide * 100).toFixed(1)}% · ${runDir} ×${runLength} · ΔP +${(velocity * 100).toFixed(1)}%`
+        : dirReasons.length > 0
+          ? dirReasons.join(" · ")
+          : "Waiting for price impulse";
+
     return {
       pRise,
       pFall,
@@ -3298,6 +3383,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       rec,
       prob,
       velocity,
+      holdReason,
     };
   }
 }
