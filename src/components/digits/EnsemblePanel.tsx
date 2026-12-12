@@ -77,14 +77,7 @@ function decisionFor(p: Props): { side: string; conf: number; tone: "cyan" | "ma
           source: "navigator",
         };
       }
-      if (b.deadZone) {
-        return {
-          side: `DEAD ZONE (${b.barrier})`,
-          conf: b.pTie,
-          tone: "magenta",
-          source: "navigator",
-        };
-      }
+
       if (b.rec === "HOLD") {
         const leadUnder = b.pUnder >= b.pOver;
         return {
