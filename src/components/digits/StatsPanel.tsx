@@ -1,7 +1,6 @@
-import { memo } from "react";
-
 interface Props {
   chi: number;
+  lookback?: number;
   h20: number;
   h50: number;
   h100: number;
@@ -20,7 +19,7 @@ function StatsPanelImpl(p: Props) {
   return (
     <div className="space-y-2 rounded-md border border-border bg-card px-3 py-2 text-xs">
       <div className="grid grid-cols-2 gap-1 tabular-nums">
-        <div>χ² (100): <span className="font-semibold">{p.chi.toFixed(2)}</span></div>
+        <div>χ² ({p.lookback ?? 100}): <span className="font-semibold">{p.chi.toFixed(2)}</span></div>
         <div>H₂₀: <span className="font-semibold">{p.h20.toFixed(2)}</span></div>
         <div>H₅₀: <span className="font-semibold">{p.h50.toFixed(2)}</span></div>
         <div>H₁₀₀: <span className="font-semibold">{p.h100.toFixed(2)}</span></div>
