@@ -1,3 +1,5 @@
+import { memo } from "react";
+
 interface Props {
   chi: number;
   lookback?: number;
