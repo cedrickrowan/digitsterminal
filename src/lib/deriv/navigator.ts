@@ -3007,6 +3007,14 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       }
     }
     const parReasons: string[] = [];
+    const lastIsEven = currDigit % 2 === 0;
+    let parityTripleRun = 0;
+    for (let i = N - 1; i >= 0; i--) {
+      if ((this.buffer[i] % 2 === 0) === lastIsEven) parityTripleRun++;
+      else break;
+    }
+    const minWaveRun = Math.max(3, Math.min(4, D));
+    const maxWaveRun = Math.max(6, D + 3);
     const leadEven = pEven >= pOdd;
     const pSide = leadEven ? pEven : pOdd;
     const sideLabel = leadEven ? "EVEN" : "ODD";
