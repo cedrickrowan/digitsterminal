@@ -125,8 +125,11 @@ function OverUnderView({ b, duration, deadZonePct = 10 }: { b: OverUnderBlock; d
         <span className={`text-right ${b.momentumUnder > 0 ? "text-success" : b.momentumUnder < 0 ? "text-danger" : ""}`}>
           {pct1(b.momentumUnder)}
         </span>
-        <span className="text-muted-foreground">Baseline over</span>
+       <span className="text-muted-foreground">Baseline over</span>
         <span className="text-right">{pct(b.baselineOver)}</span>
+      </div>
+      <div className="mt-1.5 border-t border-border/60 pt-1 font-mono text-[9px] leading-snug text-muted-foreground">
+        {b.holdReason}
       </div>
     </div>
   );
@@ -159,6 +162,9 @@ function ParityView({ b, runsZ, duration }: { b: ParityBlock; runsZ: number; dur
           {runsZ.toFixed(2)} {corroborates ? "✓" : "✗"}
         </span>
       </div>
+      <div className="mt-1.5 border-t border-border/60 pt-1 font-mono text-[9px] leading-snug text-muted-foreground">
+        {b.holdReason}
+      </div>
     </div>
   );
 }
@@ -189,10 +195,12 @@ function DirectionView({ b, duration }: { b: DirectionBlock; duration: number })
           {b.runDir === "FLAT" ? "—" : `${b.runDir} ×${b.runLength}`}
         </span>
       </div>
+      <div className="mt-1.5 border-t border-border/60 pt-1 font-mono text-[9px] leading-snug text-muted-foreground">
+        {b.holdReason}
+      </div>
     </div>
   );
 }
-
 function NavigatorPanelImpl({ result, alertElapsedMs, waiting, filled, size, market, barrier, deadZonePct, hurstMinEdge = 0.05, requireTickTrend = false, onToggleTickTrend }: Props) {
   const ready = result?.alertDecision === "READY / MANUAL ALERT";
   const inWindow = ready && alertElapsedMs >= 0 && alertElapsedMs < (result?.executionCutoffMs ?? 600);
