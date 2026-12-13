@@ -43,7 +43,7 @@ export function volatilityState(deltas: number[]): {
   baseline: number;
 } {
   if (deltas.length < 3) return { state: "NORMAL", latest: 0, baseline: 0 };
-  const tail = deltas.slice(-30);
+  const tail = deltas;
   const latest = tail[tail.length - 1];
   let mean = 0;
   for (let i = 0; i < tail.length; i++) mean += tail[i];
@@ -63,7 +63,7 @@ export function volatilityState(deltas: number[]): {
   return { state, latest, baseline };
 }
 
-// Lightweight 3-state HMM classification. We use the last 50 digits to
+// Lightweight 3-state HMM classification. We use th last 50 digits to
 // estimate the emission probability of each hidden state and pick the
 // argmax; no Viterbi decoding — the emission model is descriptive enough
 // for a filter and keeps the mobile budget tiny.
