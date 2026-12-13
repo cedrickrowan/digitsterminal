@@ -392,7 +392,7 @@ export default function DigitsApp() {
             setFlash(true);
             window.setTimeout(() => setFlash(false), nav?.executionCutoffMs ?? 600);
           }
-          if (!wasReady && (currentCfg.mode === "alert" || (armedRef.current && feedSafe))) {
+         if (!wasReady && pendingSimRef.current.length === 0 && (currentCfg.mode === "alert" || (armedRef.current && feedSafe))) {
             const sigId = Date.now() + Math.random();
             const entryPrice = lastPriceRef.current;
             const actionUpper = (nav?.marketAction ?? "").toUpperCase();
@@ -887,7 +887,7 @@ export default function DigitsApp() {
     const mk = markov1(win);
     const split = splitStats(win);
     const hc = hotCold(win, activeLb);
-    const rf = riseFall(buf, 12);
+    const rf = riseFall(win, win.length);
     const ens = ensemblePredict(win, followHorizon);
     const bigrams = topNgrams(win, 2, 5);
     const trigrams = topNgrams(win, 3, 5);
