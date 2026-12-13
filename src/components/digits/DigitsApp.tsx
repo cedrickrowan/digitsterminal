@@ -1219,6 +1219,7 @@ export default function DigitsApp() {
           }}
           barrier={cfg.barrier}
           deadZonePct={cfg.navThresholds.deadZoneThresholdPct ?? 10}
+          lookback={derived.win.length}
           hot={derived.hc.hot}
           cold={derived.hc.cold}
           hotFreq={derived.hc.freq}
