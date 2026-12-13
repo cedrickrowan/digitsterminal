@@ -826,7 +826,7 @@ export class DigitsEngine {
 
 
     this.recentWindow = size <= 25 ? 3 : 4;
-    this.countWindow = clamp(Math.round(size * 0.12), 3, 12);
+    this.countWindow = Math.min(size, Math.max(2, Math.round(size * 0.12)));
 
     this.hmm_A.fill(1.0 / 3.0);
     for (let d = 0; d < 10; d++) {
