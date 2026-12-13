@@ -115,7 +115,10 @@ function SessionScorecardImpl({ signals, cfg, sessionTicks, onResetSession }: Pr
               value={`${edge >= 0 ? "+" : ""}${(edge * 100).toFixed(1)}%`}
               tone={edge >= 0 ? "good" : "bad"}
             />
-            <Row label="Open entries" value={`${signals.filter((s) => s.result === undefined && s.entryPrice !== undefined).length}`} />
+            <Row
+              label="Open entries"
+              value={`${signals.filter((s) => s.result === undefined && typeof s.entryTick === "number" && !s.reason?.includes("voided")).length}`}
+            />
           </div>
           {wins > 0 && (() => {
             const counts = new Map<number, number>();
