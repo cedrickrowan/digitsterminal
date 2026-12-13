@@ -56,14 +56,14 @@ export class DigitEngine {
   private freqBuf = new Uint32Array(10);
   private lookback: number;
 
-  constructor(lookback: number) {
-    this.lookback = Math.max(5, lookback);
+    constructor(lookback: number) {
+    this.lookback = Math.max(2, lookback);
     this.cap = this.lookback;
     this.ring = new Uint8Array(this.cap);
   }
 
   resizeLookback(next: number): void {
-    const target = Math.max(5, next);
+    const target = Math.max(2, next);
     if (target === this.cap) return;
     // Preserve most recent min(size, target) digits, oldest-first.
     const keep = Math.min(this.size, target);
@@ -214,8 +214,8 @@ export class DigitEngine {
     freqU8(this.ring, this.head, len, this.freqBuf);
     const n = len || 1;
 
-    // Rolling 30-tick split analysis
-    const startIdx = Math.max(0, len - 30);
+   // Rolling active-lookback split analysis
+    const startIdx = 0;
     let even = 0, high = 0, upMoves = 0, downMoves = 0;
     let prevDigit = -1;
     for (let i = startIdx; i < len; i++) {
