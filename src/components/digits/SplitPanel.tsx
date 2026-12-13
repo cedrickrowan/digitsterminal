@@ -6,6 +6,7 @@ interface Props {
   fallback: { pEven: number; pHigh: number; riseUp: number; riseDown: number; distribution?: number[] };
   barrier: number;
   deadZonePct?: number;
+  lookback?: number;
   hot: number;
   cold: number;
   hotFreq: number[];
@@ -158,12 +159,12 @@ if (overUnder) {
       <OverUnder3Way barrier={b} pUnder={pUnder} pTie={pTie} pOver={pOver} deadZone={deadZone} />
       <Pair leftLabel="RISE" leftPct={pRise} rightLabel="FALL" rightPct={pFall} />
 
-      <div className="flex justify-between border-t border-border pt-2 text-[11px]">
+        <div className="flex justify-between border-t border-border pt-2 text-[11px]">
         <span className="text-muted-foreground">
-          Hot (30): <span className="font-mono font-bold text-cyan">{p.hot}</span> ×{p.hotFreq[p.hot]}
+          Hot ({p.lookback ?? 30}): <span className="font-mono font-bold text-cyan">{p.hot}</span> ×{p.hotFreq[p.hot]}
         </span>
         <span className="text-muted-foreground">
-          Cold (30): <span className="font-mono font-bold text-magenta">{p.cold}</span> ×{p.hotFreq[p.cold]}
+          Cold ({p.lookback ?? 30}): <span className="font-mono font-bold text-magenta">{p.cold}</span> ×{p.hotFreq[p.cold]}
         </span>
       </div>
     </div>
