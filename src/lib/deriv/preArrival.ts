@@ -162,10 +162,10 @@ export function runPreArrivalAnalysis(
   const harmonicWaveCoeff = 0.0;
   const isWavePatternSynchronized = false;
 
-  // ---- FORMULA 5: KOLMOGOROV–SMIRNOV BIAS SCROLLER ----
+    // ---- FORMULA 5: KOLMOGOROV–SMIRNOV BIAS SCROLLER ----
   const counts = new Array<number>(10).fill(0);
-  const ksSize = Math.min(25, len);
-  for (let i = len - ksSize; i < len; i++) counts[ticksBuffer[i]]++;
+  const ksSize = len;
+  for (let i = 0; i < len; i++) counts[ticksBuffer[i]]++;
   let maxDivergence = 0;
   let cumulativeObserved = 0;
   for (let d = 0; d < 10; d++) {
@@ -181,7 +181,6 @@ export function runPreArrivalAnalysis(
   const decayConstant = 0.22;
   for (let i = 0; i < len; i++) {
     const age = len - 1 - i;
-    if (age > 60) continue; 
     poissonIntensities[ticksBuffer[i]] += Math.exp(-decayConstant * age);
   }
 
