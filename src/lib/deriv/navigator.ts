@@ -92,6 +92,8 @@ export interface OverUnderBlock {
   momentumUnder: number;
   overTrend: TickTrendDir;
   underTrend: TickTrendDir;
+  multiHitProb: number; // exact DP P(>=2 winning contracts across C1..Max Contracts)
+  pairProb: number; // exact DP P(>=2 consecutive winning contracts across C1..Max Contracts)
   rec: "OVER" | "UNDER" | "HOLD";
   prob: number; // horizon probability of the recommended side
   velocity: number; // momentum (ΔP) of the recommended side
@@ -106,6 +108,8 @@ export interface ParityBlock {
   momentumOdd: number;
   evenTrend: TickTrendDir;
   oddTrend: TickTrendDir;
+  multiHitProb: number; // exact DP P(>=2 winning contracts across C1..Max Contracts)
+  pairProb: number; // exact DP P(>=2 consecutive winning contracts across C1..Max Contracts)
   rec: "EVEN" | "ODD" | "HOLD";
   prob: number;
   velocity: number;
@@ -2028,6 +2032,8 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const trendGateOn = !!input.navThresholds?.requireTickTrend;
     const ouTargetPct = input.navThresholds?.barrierPct;
     const parityTargetPct = input.navRules?.parity ? input.navThresholds?.parityPct : undefined;
+    const multiHitRuleOn = !!input.navRules?.multiHit;
+    const pairRunRuleOn = !!input.navRules?.pairRun;
     const overUnder = this.computeOverUnder(
       currDigit,
       currOffset,
@@ -2041,8 +2047,11 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       trendGateOn,
       settleStep,
       botJump,
+      entryDelay,
       D,
       totalContracts,
+      multiHitRuleOn,
+      pairRunRuleOn,
     );
     const lastIsEven = currDigit % 2 === 0;
     let parityTripleRun = 0;
@@ -2071,6 +2080,8 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       entryDelay,
       D,
       totalContracts,
+      multiHitRuleOn,
+      pairRunRuleOn,
     );
     const is1sSymbol = input.symbol.startsWith("1HZ");
     const riseFall = this.computeDirection(
@@ -2543,8 +2554,11 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     requireTickTrend: boolean = false,
     settleStep: number = 2,
     botJump: number = 3,
+    entryDelay: number = 1,
     D: number = 1,
     totalContracts: number = 1,
+    multiHitRuleOn: boolean = false,
+    pairRunRuleOn: boolean = false,
   ): OverUnderBlock {
     const N = Math.min(this.count, this.bufferSize);
     let rawOver = 0.0;
@@ -2728,11 +2742,45 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const overBreadthOk = activeOverDigits >= reqOverBreadth;
     const underBreadthOk = activeUnderDigits >= reqUnderBreadth;
 
+        const fairMultiHit = (p0: number, n: number) =>
+      n < 2 ? 0 : Math.max(0, 1 - Math.pow(1 - p0, n) - n * p0 * Math.pow(1 - p0, n - 1));
+    const fairPair = (p0: number, n: number) => {
+      if (n < 2) return 0;
+      let s0 = 1, s1 = 0, s2 = 0;
+      for (let i = 0; i < n; i++) {
+        const ns0 = (s0 + s1) * (1 - p0);
+        const ns1 = s0 * p0;
+        const ns2 = s2 + s1 * p0;
+        s0 = ns0; s1 = ns1; s2 = ns2;
+      }
+      return s2;
+    };
+
+    const overMultiHit = totalContracts >= 2
+      ? this.computeSetHitCountProb(currDigit, (d) => d > barrier, D, 2, botJump, entryDelay, totalContracts)
+      : 0;
+    const overPair = totalContracts >= 2
+      ? this.computeSetRunAtLeastOnce(currDigit, (d) => d > barrier, D, 2, botJump, entryDelay, totalContracts)
+      : 0;
+    const underMultiHit = totalContracts >= 2
+      ? this.computeSetHitCountProb(currDigit, (d) => d < barrier, D, 2, botJump, entryDelay, totalContracts)
+      : 0;
+    const underPair = totalContracts >= 2
+      ? this.computeSetRunAtLeastOnce(currDigit, (d) => d < barrier, D, 2, botJump, entryDelay, totalContracts)
+      : 0;
+
+    const overMultiHitOk = !multiHitRuleOn || (totalContracts >= 2 && overMultiHit > fairMultiHit(fairOver, totalContracts));
+    const underMultiHitOk = !multiHitRuleOn || (totalContracts >= 2 && underMultiHit > fairMultiHit(fairUnder, totalContracts));
+    const overPairOk = !pairRunRuleOn || (totalContracts >= 2 && overPair > fairPair(fairOver, totalContracts));
+    const underPairOk = !pairRunRuleOn || (totalContracts >= 2 && underPair > fairPair(fairUnder, totalContracts));
+
     const overSafe =
       sessionEdgePass &&
       !tieBlocked &&
       zoneClusteringOk &&
       futureOverClear &&
+      overMultiHitOk &&
+      overPairOk &&
       overParityOk &&
       overRising &&
       barrier < 9 &&
@@ -2745,6 +2793,8 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       !tieBlocked &&
       zoneClusteringOk &&
       futureUnderClear &&
+      underMultiHitOk &&
+      underPairOk &&
       underParityOk &&
       underRising &&
       barrier > 0 &&
@@ -2758,6 +2808,8 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     let rec: OverUnderBlock["rec"] = "HOLD";
     let prob = Math.max(pOver, pUnder);
     let velocity = pOver >= pUnder ? momentumOver : momentumUnder;
+    let multiHitProb = pOver >= pUnder ? overMultiHit : underMultiHit;
+    let pairProb = pOver >= pUnder ? overPair : underPair;
 
     if (overSafe && underSafe) {
       const overEdgeScore = (pOver - fairOver) + 0.35 * momentumOver;
@@ -2766,27 +2818,39 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
         rec = "OVER";
         prob = pOver;
         velocity = momentumOver;
+        multiHitProb = overMultiHit;
+        pairProb = overPair;
       } else {
         rec = "UNDER";
         prob = pUnder;
         velocity = momentumUnder;
+        multiHitProb = underMultiHit;
+        pairProb = underPair;
       }
     } else if (overSafe) {
       rec = "OVER";
       prob = pOver;
       velocity = momentumOver;
+      multiHitProb = overMultiHit;
+      pairProb = overPair;
     } else if (underSafe) {
       rec = "UNDER";
       prob = pUnder;
       velocity = momentumUnder;
+      multiHitProb = underMultiHit;
+      pairProb = underPair;
     } else {
       rec = "HOLD";
       if (barrier === 0 || (barrier < 9 && (pOver - fairOver) >= (pUnder - fairUnder))) {
         prob = pOver;
         velocity = momentumOver;
+        multiHitProb = overMultiHit;
+        pairProb = overPair;
       } else {
         prob = pUnder;
         velocity = momentumUnder;
+        multiHitProb = underMultiHit;
+        pairProb = underPair;
       }
     }
     const ouReasons: string[] = [];
@@ -2799,6 +2863,8 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       const reqSide = leadOver ? requiredOverProb : requiredUnderProb;
       const momSide = leadOver ? momentumOver : momentumUnder;
       const futureOk = leadOver ? futureOverClear : futureUnderClear;
+      const multiOk = leadOver ? overMultiHitOk : underMultiHitOk;
+      const pairOk = leadOver ? overPairOk : underPairOk;
       const parityOk = leadOver ? overParityOk : underParityOk;
       const trendOk = leadOver ? overRising : underRising;
       if (pSide < reqSide) ouReasons.push(`${sideLabel} ${(pSide * 100).toFixed(1)}% < req ${(reqSide * 100).toFixed(1)}%`);
@@ -2806,6 +2872,8 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       else if (momSide > maxMomentum) ouReasons.push(`ΔP +${(momSide * 100).toFixed(1)}% > max +${(maxMomentum * 100).toFixed(1)}%`);
       if (!zoneClusteringOk) ouReasons.push(`Whipsaw Runs Z ${zoneRunsZ.toFixed(2)} ≥ 1.75`);
       if (!futureOk) ouReasons.push(`C2..C${totalContracts} stride edge weak`);
+      if (!multiOk) ouReasons.push(totalContracts < 2 ? `Multi-hit ≥2 needs ≥2 contracts` : `${totalContracts}C Multi-hit ≥2 below fair`);
+      if (!pairOk) ouReasons.push(totalContracts < 2 ? `Pair/Run needs ≥2 contracts` : `${totalContracts}C Pair/Run below fair`);
       if (!parityOk) ouReasons.push(`Parity confluence < ${parityTargetPct}%`);
       if (!trendOk) ouReasons.push(`Trend Gate: ${sideLabel} not rising`);
       if (!sessionEdgePass) ouReasons.push(`Session Edge Gate blocked`);
@@ -2829,6 +2897,8 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       momentumUnder,
       overTrend,
       underTrend,
+      multiHitProb,
+      pairProb,
       rec,
       prob,
       velocity,
@@ -2854,6 +2924,8 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     entryDelay: number = 1,
     D: number = 1,
     totalContracts: number = 1,
+    multiHitRuleOn: boolean = false,
+    pairRunRuleOn: boolean = false,
   ): ParityBlock {
     const N = Math.min(this.count, this.bufferSize);
     let rawEven = 0.0;
@@ -2963,11 +3035,44 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const evenBreadthOk = activeEvenDigits >= 2;
     const oddBreadthOk = activeOddDigits >= 2;
 
-        const evenSafe =
+        const fairParMulti = totalContracts < 2 ? 0 : Math.max(0, 1 - Math.pow(0.5, totalContracts) - totalContracts * 0.5 * Math.pow(0.5, totalContracts - 1));
+    const fairParPair = (() => {
+      if (totalContracts < 2) return 0;
+      let s0 = 1, s1 = 0, s2 = 0;
+      for (let i = 0; i < totalContracts; i++) {
+        const ns0 = (s0 + s1) * 0.5;
+        const ns1 = s0 * 0.5;
+        const ns2 = s2 + s1 * 0.5;
+        s0 = ns0; s1 = ns1; s2 = ns2;
+      }
+      return s2;
+    })();
+
+    const evenMultiHit = totalContracts >= 2
+      ? this.computeSetHitCountProb(currDigit, (d) => d % 2 === 0, D, 2, botJump, entryDelay, totalContracts)
+      : 0;
+    const evenPair = totalContracts >= 2
+      ? this.computeSetRunAtLeastOnce(currDigit, (d) => d % 2 === 0, D, 2, botJump, entryDelay, totalContracts)
+      : 0;
+    const oddMultiHit = totalContracts >= 2
+      ? this.computeSetHitCountProb(currDigit, (d) => d % 2 === 1, D, 2, botJump, entryDelay, totalContracts)
+      : 0;
+    const oddPair = totalContracts >= 2
+      ? this.computeSetRunAtLeastOnce(currDigit, (d) => d % 2 === 1, D, 2, botJump, entryDelay, totalContracts)
+      : 0;
+
+    const evenMultiHitOk = !multiHitRuleOn || (totalContracts >= 2 && evenMultiHit > fairParMulti);
+    const oddMultiHitOk = !multiHitRuleOn || (totalContracts >= 2 && oddMultiHit > fairParMulti);
+    const evenPairOk = !pairRunRuleOn || (totalContracts >= 2 && evenPair > fairParPair);
+    const oddPairOk = !pairRunRuleOn || (totalContracts >= 2 && oddPair > fairParPair);
+
+    const evenSafe =
       sessionEdgePass &&
       pairClusteringActive &&
       evenTripleOk &&
       futureEvenClear &&
+      evenMultiHitOk &&
+      evenPairOk &&
       evenRising &&
       pEven >= requiredParityProb &&
       momentumEven >= minMomentum &&
@@ -2978,6 +3083,8 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       pairClusteringActive &&
       oddTripleOk &&
       futureOddClear &&
+      oddMultiHitOk &&
+      oddPairOk &&
       oddRising &&
       pOdd >= requiredParityProb &&
       momentumOdd >= minMomentum &&
@@ -2987,23 +3094,33 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     let rec: ParityBlock["rec"] = "HOLD";
     let prob = Math.max(pEven, pOdd);
     let velocity = pEven >= pOdd ? momentumEven : momentumOdd;
+    let multiHitProb = pEven >= pOdd ? evenMultiHit : oddMultiHit;
+    let pairProb = pEven >= pOdd ? evenPair : oddPair;
 
     if (evenSafe && (!oddSafe || pEven >= pOdd)) {
       rec = "EVEN";
       prob = pEven;
       velocity = momentumEven;
+      multiHitProb = evenMultiHit;
+      pairProb = evenPair;
     } else if (oddSafe) {
       rec = "ODD";
       prob = pOdd;
       velocity = momentumOdd;
+      multiHitProb = oddMultiHit;
+      pairProb = oddPair;
     } else {
       rec = "HOLD";
       if (pEven >= pOdd) {
         prob = pEven;
         velocity = momentumEven;
+        multiHitProb = evenMultiHit;
+        pairProb = evenPair;
       } else {
         prob = pOdd;
         velocity = momentumOdd;
+        multiHitProb = oddMultiHit;
+        pairProb = oddPair;
       }
     }
     const parReasons: string[] = [];
@@ -3021,6 +3138,8 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const momSide = leadEven ? momentumEven : momentumOdd;
     const tripleOk = leadEven ? evenTripleOk : oddTripleOk;
     const futureOk = leadEven ? futureEvenClear : futureOddClear;
+    const multiOk = leadEven ? evenMultiHitOk : oddMultiHitOk;
+    const pairOk = leadEven ? evenPairOk : oddPairOk;
     const trendOk = leadEven ? evenRising : oddRising;
     if (!tripleOk) parReasons.push(`Need ${minWaveRun}..${maxWaveRun} ${sideLabel} streak (now ${parityTripleRun})`);
     if (pSide < requiredParityProb) parReasons.push(`${sideLabel} ${(pSide * 100).toFixed(1)}% < req ${(requiredParityProb * 100).toFixed(1)}%`);
@@ -3028,6 +3147,8 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     else if (momSide > maxMomentum) parReasons.push(`ΔP +${(momSide * 100).toFixed(1)}% > max +${(maxMomentum * 100).toFixed(1)}%`);
     if (!pairClusteringActive) parReasons.push(`Choppy alternation Runs Z ${runsZScore.toFixed(2)} > 0.50`);
     if (!futureOk) parReasons.push(`C2..C${totalContracts} stride < 50%`);
+    if (!multiOk) parReasons.push(totalContracts < 2 ? `Multi-hit ≥2 needs ≥2 contracts` : `${totalContracts}C Multi-hit ≥2 below fair`);
+    if (!pairOk) parReasons.push(totalContracts < 2 ? `Pair/Run needs ≥2 contracts` : `${totalContracts}C Pair/Run below fair`);
     if (!trendOk) parReasons.push(`Trend Gate: ${sideLabel} not rising`);
     if (!sessionEdgePass) parReasons.push(`Session Edge Gate blocked`);
 
@@ -3038,8 +3159,8 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
           ? parReasons.join(" · ")
           : "Waiting for parity wave";
 
-   return { pEven, pOdd, baselineEven, momentumEven, momentumOdd, evenTrend, oddTrend, rec, prob, velocity, holdReason };
-   }
+   return { pEven, pOdd, baselineEven, momentumEven, momentumOdd, evenTrend, oddTrend, multiHitProb, pairProb, rec, prob, velocity, holdReason };    
+     }
 
     /** Rise/Fall direction engine (v3): pure price-increment analysis —
    *  ΔS = S_t − S_{t−1} — fully separated from digit modulo arithmetic.
