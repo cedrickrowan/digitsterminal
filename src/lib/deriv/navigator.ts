@@ -94,6 +94,8 @@ export interface OverUnderBlock {
   underTrend: TickTrendDir;
   multiHitProb: number; // exact DP P(>=2 winning contracts across C1..Max Contracts)
   pairProb: number; // exact DP P(>=2 consecutive winning contracts across C1..Max Contracts)
+  requiredOverProb: number;
+  requiredUnderProb: number;
   rec: "OVER" | "UNDER" | "HOLD";
   prob: number; // horizon probability of the recommended side
   velocity: number; // momentum (ΔP) of the recommended side
@@ -569,8 +571,8 @@ hits.push({
   if (ou) {
     const fairOverZone = (9 - ou.barrier) / 10;
     const fairUnderZone = ou.barrier / 10;
-    const reqOverZone = Math.min(0.98, fairOverZone + ouEdgeReq);
-    const reqUnderZone = Math.min(0.98, fairUnderZone + ouEdgeReq);
+    const reqOverZone = ou.requiredOverProb;
+    const reqUnderZone = ou.requiredUnderProb;
     const multiOverOk = totalContracts <= 1 || multiOverAvg > fairOverZone;
     const multiUnderOk = totalContracts <= 1 || multiUnderAvg > fairUnderZone;
     if (isDiffers) {
@@ -606,11 +608,15 @@ hits.push({
       if (ou.barrier === 0) {
         barrierPass = target > 0 && !ou.deadZone && ou.pOver >= reqOverZone && multiOverOk;
         barrierProb = ou.pOver;
-        barrierDetail = `OVER 0 ${pctOf(ou.pOver)} ≥ ${(reqOverZone * 100).toFixed(1)}% · ${totalContracts}C avg ${pctOf(multiOverAvg)}`;
+        barrierDetail = totalContracts > 1
+          ? `OVER 0 ${pctOf(ou.pOver)} ≥ ${(reqOverZone * 100).toFixed(1)}% · ${totalContracts}C avg ${pctOf(multiOverAvg)}`
+          : `OVER 0 ${pctOf(ou.pOver)} ≥ ${(reqOverZone * 100).toFixed(1)}%`;
       } else if (ou.barrier === 9) {
         barrierPass = target < 9 && !ou.deadZone && ou.pUnder >= reqUnderZone && multiUnderOk;
         barrierProb = ou.pUnder;
-        barrierDetail = `UNDER 9 ${pctOf(ou.pUnder)} ≥ ${(reqUnderZone * 100).toFixed(1)}% · ${totalContracts}C avg ${pctOf(multiUnderAvg)}`;
+        barrierDetail = totalContracts > 1
+          ? `UNDER 9 ${pctOf(ou.pUnder)} ≥ ${(reqUnderZone * 100).toFixed(1)}% · ${totalContracts}C avg ${pctOf(multiUnderAvg)}`
+          : `UNDER 9 ${pctOf(ou.pUnder)} ≥ ${(reqUnderZone * 100).toFixed(1)}%`;
       } else if (target === ou.barrier) {
         barrierDetail = `digit = barrier ${ou.barrier} · tie zone`;
       } else if (ou.deadZone) {
