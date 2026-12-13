@@ -127,6 +127,12 @@ function OverUnderView({ b, duration, deadZonePct = 10 }: { b: OverUnderBlock; d
         </span>
        <span className="text-muted-foreground">Baseline over</span>
         <span className="text-right">{pct(b.baselineOver)}</span>
+        {b.multiHitProb > 0 && (
+          <>
+            <span className="text-muted-foreground">Multi-hit ≥2 / pair</span>
+            <span className="text-right">{pct(b.multiHitProb)} · {pct(b.pairProb)}</span>
+          </>
+        )}
       </div>
       <div className="mt-1.5 border-t border-border/60 pt-1 font-mono text-[9px] leading-snug text-muted-foreground">
         {b.holdReason}
@@ -161,6 +167,12 @@ function ParityView({ b, runsZ, duration }: { b: ParityBlock; runsZ: number; dur
         <span className={`text-right ${corroborates ? "text-success" : "text-warning"}`} title="Wald–Wolfowitz parity runs test corroboration">
           {runsZ.toFixed(2)} {corroborates ? "✓" : "✗"}
         </span>
+        {b.multiHitProb > 0 && (
+          <>
+            <span className="text-muted-foreground">Multi-hit ≥2 / pair</span>
+            <span className="text-right">{pct(b.multiHitProb)} · {pct(b.pairProb)}</span>
+          </>
+        )}
       </div>
       <div className="mt-1.5 border-t border-border/60 pt-1 font-mono text-[9px] leading-snug text-muted-foreground">
         {b.holdReason}
