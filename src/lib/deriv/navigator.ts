@@ -2656,6 +2656,8 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       underTrend,
       multiHitProb,
       pairProb,
+      requiredOverProb,
+      requiredUnderProb,
       rec,
       prob,
       velocity,
