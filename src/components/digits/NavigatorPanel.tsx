@@ -364,7 +364,19 @@ function NavigatorPanelImpl({ result, alertElapsedMs, waiting, filled, size, mar
             <Diag label="KL EMA θ" value={result.adaptiveKlThreshold.toFixed(3)} title="Adaptive KL threshold (EMA decay)" />
             <Diag label="KS drift" value={result.ksDrift.toFixed(3)} title="Kolmogorov–Smirnov drift vs discrete uniform" />
             <Diag label="LZW ratio" value={result.lzwRatio.toFixed(3)} title="Lempel-Ziv-Welch compression ratio (lower = repeating blocks)" />
-             <Diag
+            <Diag
+              label="Rényi H₂"
+              value={`${result.renyiH2.toFixed(2)} ${result.renyiH2 < 2.65 ? "⚠lock" : "·"}`}
+              title="Order-2 Rényi collision entropy (< 2.65 = heavy digit clustering)"
+              tone={result.renyiH2 < 2.65 ? "bad" : undefined}
+            />
+            <Diag
+              label="MRF align"
+              value={`${(result.mrfAlignment * 100).toFixed(0)}%`}
+              title="Gibbs MRF alignment between micro window and Markov T1"
+              tone={result.mrfAlignment >= 0.85 ? "good" : undefined}
+            />
+            <Diag
               label="Hurst H"
               value={`${result.hurstH.toFixed(2)} ${Math.abs(result.hurstH - 0.5) >= hurstMinEdge ? "✓" : "·"}`}
               title={`Rescaled-Range Hurst exponent (0.50 = random noise, edge ≥ ${hurstMinEdge.toFixed(2)})`}
