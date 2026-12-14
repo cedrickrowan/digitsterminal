@@ -162,6 +162,8 @@ export interface EngineResult {
   amiLags: number[]; // AMI for lags 1..7 (blueprint, capped by buffer size)
   lzwRatio: number; // LZW dictionary phrases / N (blueprint)
   hurstH: number; // Rescaled-range Hurst exponent (0.50 = Brownian noise)
+  renyiH2: number;
+  mrfAlignment: number;
   cusum: number; // Page-Hinkley accumulator 
   cusumShift: boolean; // structural regime shift detected this tick
   lorenzWing: "LEFT" | "RIGHT"; // Lorenz strange-attractor lobe (x < 0 vs x >= 0)
@@ -803,27 +805,8 @@ export class DigitsEngine {
   private lastPriceLorenzFlip = false;
 
       // ---- PARALLEL DISCRETE PRNG ENGINE MEMORY STORAGE CHANNELS ----
-  private cgr_x: number = 0.50;
-  private cgr_y: number = 0.50;
-  private readonly cgr_density_grid = new Float64Array(16);
   private renyi_entropy_q2: number = 3.32;
-  private readonly renyi_window_history = new Float64Array(10);
   private readonly mrf_clique_potentials = new Float64Array(100);
-
-  // ---- ADVANCED CONTEXT-TREE WEIGHTING (CTW) MEMORY STRUCTURES ----
-  private readonly ctw_tree_counts = new Int32Array(4096 * 2); // Multi-order binary bit tracking dictionary tree nodes
-  private readonly ctw_node_weights = new Float64Array(4096);  // Log-likelihood context tree blend estimators
-
-  // ---- LINEAR FEEDBACK SHIFT REGISTER (LFSR) COMPLEXITY MONITORS ----
-  private readonly bm_complexity_profile = new Int32Array(64); // Trailing history of computed complexity values
-  private bm_current_linear_complexity: number = 32;          // System shift register length index (0..64)
-  private readonly bm_scratch_C = new Int32Array(64);          // Berlekamp-Massey connectivity state tracker array
-  private readonly bm_scratch_B = new Int32Array(64);          // Berlekamp-Massey historical feedback correction array
-  // ---- HIDDEN MARKOV MODEL & VITERBI DECODER SCRATCH MATRICES ----
-  private readonly hmm_A = new Float64Array(9);
-  private readonly hmm_B = new Float64Array(30);
-  private readonly viterbi_matrix = new Float64Array(300);
-  private readonly viterbi_pointer = new Int32Array(300);
 
     constructor(bufferSize: number = NAV_BUFFER_SIZE) {
     const size = Math.round(clamp(bufferSize, 2, 2000));
