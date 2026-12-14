@@ -2014,6 +2014,8 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const parityTargetPct = input.navRules?.parity ? input.navThresholds?.parityPct : undefined;
     const multiHitRuleOn = !!input.navRules?.multiHit;
     const pairRunRuleOn = !!input.navRules?.pairRun;
+    const freshRuleOn = !!input.navRules?.freshness;
+    const streakRuleOn = !!input.navRules?.streak;
     const overUnder = this.computeOverUnder(
       currDigit,
       currOffset,
@@ -2032,6 +2034,8 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       totalContracts,
       multiHitRuleOn,
       pairRunRuleOn,
+      freshRuleOn,
+      streakRuleOn,
     );
     const lastIsEven = currDigit % 2 === 0;
     let parityTripleRun = 0;
@@ -2039,12 +2043,12 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       if ((this.buffer[i] % 2 === 0) === lastIsEven) parityTripleRun++;
       else break;
     }
-    // Require at least a 3-tick parity cluster (EEE/OOO, scaling up to 4 on D>=4)
-    // so 2-tick random coin-flip noise never triggers false Even/Odd entries
     const minWaveRun = Math.max(3, Math.min(4, D));
     const maxWaveRun = Math.max(6, D + 3);
-    const evenTripleOk = lastIsEven && parityTripleRun >= minWaveRun && parityTripleRun <= maxWaveRun;
-    const oddTripleOk = !lastIsEven && parityTripleRun >= minWaveRun && parityTripleRun <= maxWaveRun;
+    const evenExhausted = lastIsEven && parityTripleRun > maxWaveRun;
+    const oddExhausted = !lastIsEven && parityTripleRun > maxWaveRun;
+    const evenTripleOk = !evenExhausted && (!streakRuleOn || (lastIsEven && parityTripleRun >= minWaveRun));
+    const oddTripleOk = !oddExhausted && (!streakRuleOn || (!lastIsEven && parityTripleRun >= minWaveRun));
     const evenOdd = this.computeParity(
       currDigit,
       currOffset,
@@ -2062,7 +2066,9 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       totalContracts,
       multiHitRuleOn,
       pairRunRuleOn,
+      freshRuleOn,
     );
+
     const is1sSymbol = input.symbol.startsWith("1HZ");
     const riseFall = this.computeDirection(
       sessionEdgePass,
@@ -2539,6 +2545,8 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     totalContracts: number = 1,
     multiHitRuleOn: boolean = false,
     pairRunRuleOn: boolean = false,
+    freshRuleOn: boolean = false,
+    streakRuleOn: boolean = false,
   ): OverUnderBlock {
     const N = Math.min(this.count, this.bufferSize);
     let rawOver = 0.0;
@@ -2754,11 +2762,26 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const overPairOk = !pairRunRuleOn || (totalContracts >= 2 && overPair > fairPair(fairOver, totalContracts));
     const underPairOk = !pairRunRuleOn || (totalContracts >= 2 && underPair > fairPair(fairUnder, totalContracts));
 
+    let freshOverDigits = 0;
+    let freshUnderDigits = 0;
+    for (const fd of _freshPool) {
+      if (fd > barrier) freshOverDigits++;
+      else if (fd < barrier) freshUnderDigits++;
+    }
+    const reqFreshOver = (9 - barrier) >= 3 ? 2 : 1;
+    const reqFreshUnder = barrier >= 3 ? 2 : 1;
+    const overFreshOk = !freshRuleOn || (overRun <= maxOverWave && freshOverDigits >= reqFreshOver);
+    const underFreshOk = !freshRuleOn || (underRun <= maxUnderWave && freshUnderDigits >= reqFreshUnder);
+    const overStreakOk = !streakRuleOn || overWaveOk;
+    const underStreakOk = !streakRuleOn || underWaveOk;
+
     const overSafe =
       sessionEdgePass &&
       !tieBlocked &&
       zoneClusteringOk &&
       futureOverClear &&
+      overFreshOk &&
+      overStreakOk &&
       overMultiHitOk &&
       overPairOk &&
       overParityOk &&
@@ -2773,6 +2796,8 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       !tieBlocked &&
       zoneClusteringOk &&
       futureUnderClear &&
+      underFreshOk &&
+      underStreakOk &&
       underMultiHitOk &&
       underPairOk &&
       underParityOk &&
@@ -2847,6 +2872,10 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       const pairOk = leadOver ? overPairOk : underPairOk;
       const parityOk = leadOver ? overParityOk : underParityOk;
       const trendOk = leadOver ? overRising : underRising;
+      const freshOk = leadOver ? overFreshOk : underFreshOk;
+      const streakOk = leadOver ? overStreakOk : underStreakOk;
+      if (!freshOk) ouReasons.push(`Tired/exhausted ${sideLabel} digits`);
+      if (!streakOk) ouReasons.push(`${sideLabel} wave outside ${leadOver ? minOverWave : minUnderWave}..${leadOver ? maxOverWave : maxUnderWave}`);
       if (pSide < reqSide) ouReasons.push(`${sideLabel} ${(pSide * 100).toFixed(1)}% < req ${(reqSide * 100).toFixed(1)}%`);
       if (momSide < minMomentum) ouReasons.push(`ΔP ${(momSide * 100).toFixed(1)}% < min +${(minMomentum * 100).toFixed(1)}%`);
       else if (momSide > maxMomentum) ouReasons.push(`ΔP +${(momSide * 100).toFixed(1)}% > max +${(maxMomentum * 100).toFixed(1)}%`);
@@ -2906,6 +2935,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     totalContracts: number = 1,
     multiHitRuleOn: boolean = false,
     pairRunRuleOn: boolean = false,
+    freshRuleOn: boolean = false,
   ): ParityBlock {
     const N = Math.min(this.count, this.bufferSize);
     let rawEven = 0.0;
@@ -3046,10 +3076,14 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const evenPairOk = !pairRunRuleOn || (totalContracts >= 2 && evenPair > fairParPair);
     const oddPairOk = !pairRunRuleOn || (totalContracts >= 2 && oddPair > fairParPair);
 
+    const evenFreshOk = !freshRuleOn || freshEvenCount >= 2;
+    const oddFreshOk = !freshRuleOn || freshOddCount >= 2;
+
     const evenSafe =
       sessionEdgePass &&
       pairClusteringActive &&
       evenTripleOk &&
+      evenFreshOk &&
       futureEvenClear &&
       evenMultiHitOk &&
       evenPairOk &&
@@ -3062,6 +3096,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       sessionEdgePass &&
       pairClusteringActive &&
       oddTripleOk &&
+      oddFreshOk &&
       futureOddClear &&
       oddMultiHitOk &&
       oddPairOk &&
@@ -3070,7 +3105,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       momentumOdd >= minMomentum &&
       momentumOdd <= maxMomentum;
 
-   
+
     let rec: ParityBlock["rec"] = "HOLD";
     let prob = Math.max(pEven, pOdd);
     let velocity = pEven >= pOdd ? momentumEven : momentumOdd;
@@ -3121,7 +3156,9 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const multiOk = leadEven ? evenMultiHitOk : oddMultiHitOk;
     const pairOk = leadEven ? evenPairOk : oddPairOk;
     const trendOk = leadEven ? evenRising : oddRising;
-    if (!tripleOk) parReasons.push(`Need ${minWaveRun}..${maxWaveRun} ${sideLabel} streak (now ${parityTripleRun})`);
+    const freshOk = leadEven ? evenFreshOk : oddFreshOk;
+    if (!freshOk) parReasons.push(`Tired/exhausted ${sideLabel} digits (< 2 fresh)`);
+    if (!tripleOk) parReasons.push(parityTripleRun > maxWaveRun ? `Exhausted ${sideLabel} streak (${parityTripleRun} > ${maxWaveRun})` : `Need ${minWaveRun}..${maxWaveRun} ${sideLabel} streak (now ${parityTripleRun})`);
     if (pSide < requiredParityProb) parReasons.push(`${sideLabel} ${(pSide * 100).toFixed(1)}% < req ${(requiredParityProb * 100).toFixed(1)}%`);
     if (momSide < minMomentum) parReasons.push(`ΔP ${(momSide * 100).toFixed(1)}% < min +${(minMomentum * 100).toFixed(1)}%`);
     else if (momSide > maxMomentum) parReasons.push(`ΔP +${(momSide * 100).toFixed(1)}% > max +${(maxMomentum * 100).toFixed(1)}%`);
