@@ -355,8 +355,8 @@ function buildNavRuleHits(
     metric: pMarkov1Pct,
     slopeDir: isDiffers ? "down" : "up",
     detail: isDiffers
-      ? `P(${target}|${currDigit})=${pMarkov1Pct.toFixed(0)}% ≤ ${m1Thr}% (differs)`
-      : `P(${target}|${currDigit})=${pMarkov1Pct.toFixed(0)}% > ${m1Thr}%`,
+      ? `P(${target}|${currDigit}) @t+${ensHorizon}=${pMarkov1Pct.toFixed(0)}% ≤ ${m1Thr}% (differs)`
+      : `P(${target}|${currDigit}) @t+${ensHorizon}=${pMarkov1Pct.toFixed(0)}% > ${m1Thr}%`,
   });
 
   // 3. Trailing streak of target digit (Matches: streak >= thr; Differs: no active streak of target)
@@ -509,7 +509,8 @@ hits.push({
     // 10. Exact Multi-Contract Settlement (Matches: C1 >= thr; Differs: C1 & all future contracts <= thr)
   const delayTicks = Math.max(0, Number(t.entryDelayTicks ?? 1));
   const targetStep = delayTicks + duration;
-  const landingThr = t.landingPct / 100;
+  const landingPctUsed = isDiffers ? (t.differsProbabilityCeilingPct ?? t.landingPct) : t.landingPct;
+  const landingThr = landingPctUsed / 100;
   const allFutureSuppressed = contractProbs.every((cp) => cp.prob <= landingThr);
   hits.push({
     rule: "landing",
@@ -520,8 +521,8 @@ hits.push({
     slopeDir: isDiffers ? "down" : "up",
     detail: isDiffers
       ? (allFutureSuppressed
-          ? `differs suppressed @ t+${targetStep} (${pctOf(pMarkovDTarget)} ≤ ${t.landingPct}%)`
-          : `blocked: future contract > ${t.landingPct}%`)
+          ? `differs suppressed @ t+${targetStep} (${pctOf(pMarkovDTarget)} ≤ ${landingPctUsed}%)`
+          : `blocked: future contract > ${landingPctUsed}%`)
       : `C1 @ t+${targetStep} (${pctOf(pMarkovDTarget)} ≥ ${t.landingPct}%)`,
   });
 
@@ -1923,17 +1924,11 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const navRulesEnabled = !!input.navRules && Object.values(input.navRules).some(Boolean);
     
     const pMarkovDTarget = this.TSettle[currOffset + targetDigit];
-    // Entry-delay tick probability (if entryDelay > 0, check step = entryDelay; otherwise step 1)
-    let pMarkovDelayTarget = this.T1[currOffset + targetDigit];
-    if (entryDelay > 1) {
-      const TDelay = new Float64Array(100);
-      this.matPower10x10(this.T1, entryDelay, TDelay);
-      pMarkovDelayTarget = TDelay[currOffset + targetDigit];
-    }
+        // Markov rule is graded on the same C1 settlement tick (t + Entry Delay + Duration) as every other rule
+    const pMarkovDelayTarget = pMarkovDTarget;
         // Evaluate exact settlement probabilities across Contracts 1..maxContracts
     const firstSettleTargetProb = this.TSettle[currOffset + targetDigit];
     const contractProbs: { step: number; prob: number }[] = [{ step: settleStep, prob: firstSettleTargetProb }];
-
     const TContract = new Float64Array(100);
     for (let c = 1; c < totalContracts; c++) {
       const cStep = settleStep + c * (botJump + D);
