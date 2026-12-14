@@ -817,10 +817,11 @@ export class DigitsEngine {
     this.microWindow = Math.min(size, Math.max(2, Math.round(size * 0.12)));
     this.tailWindow = Math.max(3, Math.round(size * 0.15));
 
-
     this.recentWindow = size <= 25 ? 3 : 4;
     this.countWindow = Math.min(size, Math.max(2, Math.round(size * 0.12)));
-
+    this.renyi_entropy_q2 = 3.32;
+    this.mrf_clique_potentials.fill(0.10);
+  }
 
   get capacity(): number {
     return this.bufferSize;
