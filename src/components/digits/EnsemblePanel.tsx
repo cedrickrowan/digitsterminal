@@ -200,7 +200,7 @@ function EnsemblePanelImpl(p: Props) {
     <div className="relative overflow-hidden rounded-lg border border-cyan/40 bg-gradient-to-b from-card to-background px-3 py-3 shadow-[0_0_24px_-8px_var(--color-cyan)]">
       <div className="mb-2 flex items-center justify-between">
         <span className="text-[10px] uppercase tracking-widest text-cyan">
-          ENSEMBLE - BAYESIAN FUSION · D={p.nav?.selectedDuration ?? "—"}
+          ENSEMBLE - BAYESIAN FUSION · t+{p.nav?.settleStep ?? "—"}
         </span>
         <span
           className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
