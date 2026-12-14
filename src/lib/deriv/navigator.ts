@@ -1592,36 +1592,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       decodedHiddenRegimeState = bestFinalState;
     }
 
-            // 1b. Keep T1 100% pure empirical Laplace transition probabilities for Matches & Differs
-    //     so short-term Pre-Arrival recency priors never distort TSettle or cold-digit suppression.
-    const activeMktForPrior = input.market ?? "matches";
-    if (
-      activeMktForPrior !== "matches" &&
-      activeMktForPrior !== "differs" &&
-      input.unifiedPrior &&
-      input.unifiedPrior.length === 10
-    ) {
-      let priorNormSum = 0.0;
-      for (let j = 0; j < 10; j++) priorNormSum += Math.max(1e-6, input.unifiedPrior[j]);
-      const invPriorNorm = priorNormSum > 0 ? 1.0 / priorNormSum : 0.1;
-
-      for (let row = 0; row < 10; row++) {
-        const rowOffset = row * 10;
-        let rowBlendSum = 0.0;
-        for (let j = 0; j < 10; j++) {
-          const pPriorNorm = Math.max(1e-6, input.unifiedPrior[j]) * invPriorNorm;
-          this.T1[rowOffset + j] = 0.85 * this.T1[rowOffset + j] + 0.15 * pPriorNorm;
-          rowBlendSum += this.T1[rowOffset + j];
-        }
-        if (rowBlendSum > 0) {
-          const invSum = 1.0 / rowBlendSum;
-          for (let j = 0; j < 10; j++) this.T1[rowOffset + j] *= invSum;
-        }
-      }
-    }
-
-
-                  // 2. Matrix Exponentiation for exact contract settlement ticks (C1, C2, C3, C4)
+       // 2. Matrix Exponentiation for exact contract settlement ticks (C1, C2, C3, C4)
     const rawJump = input.navThresholds?.botJumpTicks;
     const botJump = Number.isFinite(rawJump) ? Math.max(0, rawJump!) : 3;
     const rawDelay = input.navThresholds?.entryDelayTicks;
@@ -1924,14 +1895,15 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const lorenzFlip = this.lastLorenzFlip;
     const lorenzEnergy = this.lorenzZ / 50.0;
 
-    // 7. Scaled Fatigue & Streak Filter
+        // 7. Scaled Fatigue & Streak Filter
     this.freqTail.fill(0);
     const tailStart = Math.max(0, N - this.tailWindow);
+    const streakScanStart = Math.max(0, N - Math.min(this.tailWindow, 25));
     const streakedDigits = new Set<number>();
 
     for (let i = tailStart; i < N; i++) {
       this.freqTail[this.buffer[i]]++;
-      if (i > tailStart && this.buffer[i] === this.buffer[i - 1]) {
+      if (i > streakScanStart && this.buffer[i] === this.buffer[i - 1]) {
         streakedDigits.add(this.buffer[i]);
       }
     }
@@ -1941,15 +1913,17 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       recentSet.add(this.buffer[i]);
     }
     const countRecent = new Int32Array(10);
-    for (let i = Math.max(0, N - this.countWindow); i < N; i++) {
+    const activeCountWin = Math.min(N, this.countWindow);
+    for (let i = Math.max(0, N - activeCountWin); i < N; i++) {
       countRecent[this.buffer[i]]++;
     }
+    const tiredCountLimit = Math.max(2, Math.ceil(activeCountWin * 0.18));
 
     const freshPool: number[] = [];
     const tiredPool: number[] = [];
 
     for (let d = 0; d < 10; d++) {
-      const isTired = recentSet.has(d) || countRecent[d] >= 2 || streakedDigits.has(d);
+      const isTired = recentSet.has(d) || countRecent[d] >= tiredCountLimit || streakedDigits.has(d);
       if (isTired) {
         tiredPool.push(d);
       } else {
