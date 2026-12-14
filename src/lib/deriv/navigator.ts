@@ -821,28 +821,6 @@ export class DigitsEngine {
     this.recentWindow = size <= 25 ? 3 : 4;
     this.countWindow = Math.min(size, Math.max(2, Math.round(size * 0.12)));
 
-    this.hmm_A.fill(1.0 / 3.0);
-    for (let d = 0; d < 10; d++) {
-      this.hmm_B[0 * 10 + d] = 0.10;
-      this.hmm_B[1 * 10 + d] = (d % 2 === 0) ? 0.15 : 0.05;
-      this.hmm_B[2 * 10 + d] = (d >= 3 && d <= 6) ? 0.16 : 0.06;
-    }
-
-    // Safe initialization anchors for structural discrete random number engine mappers
-    this.cgr_x = 0.50;
-    this.cgr_y = 0.50;
-    this.cgr_density_grid.fill(0.0625); // Set uniform initial spatial coordinate probabilities
-    this.mrf_clique_potentials.fill(0.10);
-         // Clear and prepare Context-Tree Weighting memory node matrices safely
-    this.ctw_tree_counts.fill(0);
-    this.ctw_node_weights.fill(0.0);
-
-    // Set initial structural complexity boundaries to maximum entropy state
-    this.bm_current_linear_complexity = 32;
-    this.bm_complexity_profile.fill(32);
-    this.bm_scratch_C.fill(0);
-    this.bm_scratch_B.fill(0);
-  }
 
   get capacity(): number {
     return this.bufferSize;
@@ -946,6 +924,8 @@ export class DigitsEngine {
     this.deltaCount = 0;
     this.emaKl = 0.2;
     this.cusumAcc = 0;
+    this.renyi_entropy_q2 = 3.32;
+    this.mrf_clique_potentials.fill(0.10);
     this.lorenzX = 0.1;
     this.lorenzY = 0.0;
     this.lorenzZ = 25.0;
@@ -1523,57 +1503,6 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       for (let j = 0; j < 10; j++) this.T1[offset + j] *= inv;
     }
     
-    // =========================================================================
-    // 5. ADVANCED MODULE: HIDDEN MARKOV MODEL VITERBI REGIME PATH DECODER
-    // =========================================================================
-    let decodedHiddenRegimeState = 0;
-    {
-      const viterbiSteps = Math.min(N, 100);
-      const sliceStart = N - viterbiSteps;
-
-      const initialObservation = this.buffer[sliceStart];
-      for (let s = 0; s < 3; s++) {
-        this.viterbi_matrix[0 * 3 + s] = Math.log(0.333) + Math.log(this.hmm_B[s * 10 + initialObservation] + 1e-6);
-        this.viterbi_pointer[0 * 3 + s] = 0;
-      }
-
-      for (let t_step = 1; t_step < viterbiSteps; t_step++) {
-        const obs = this.buffer[sliceStart + t_step];
-        const currentStepOffset = t_step * 3;
-        const previousStepOffset = (t_step - 1) * 3;
-
-        for (let j_state = 0; j_state < 3; j_state++) {
-          let maxLogProb = Number.NEGATIVE_INFINITY;
-          let bestBackpointer = 0;
-          const logEmission = Math.log(this.hmm_B[j_state * 10 + obs] + 1e-6);
-
-          for (let i_state = 0; i_state < 3; i_state++) {
-            const logTrans = Math.log(this.hmm_A[i_state * 3 + j_state]);
-            const totalPathProb = this.viterbi_matrix[previousStepOffset + i_state] + logTrans;
-            
-            if (totalPathProb > maxLogProb) {
-              maxLogProb = totalPathProb;
-              bestBackpointer = i_state;
-            }
-          }
-
-          this.viterbi_matrix[currentStepOffset + j_state] = maxLogProb + logEmission;
-          this.viterbi_pointer[currentStepOffset + j_state] = bestBackpointer;
-        }
-      }
-
-      let maxFinalLogProb = Number.NEGATIVE_INFINITY;
-      let bestFinalState = 0;
-      const finalStepOffset = (viterbiSteps - 1) * 3;
-      
-      for (let s = 0; s < 3; s++) {
-        if (this.viterbi_matrix[finalStepOffset + s] > maxFinalLogProb) {
-          maxFinalLogProb = this.viterbi_matrix[finalStepOffset + s];
-          bestFinalState = s;
-        }
-      }
-      decodedHiddenRegimeState = bestFinalState;
-    }
 
        // 2. Matrix Exponentiation for exact contract settlement ticks (C1, C2, C3, C4)
     const rawJump = input.navThresholds?.botJumpTicks;
@@ -1584,189 +1513,27 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     // and bot jump are applied separately to contract-stride and DP estimates.
     const settleStep = Math.max(1, entryDelay + D);
     this.matPower10x10(this.T1, settleStep, this.TSettle);
-
-        // =========================================================================
-    // 5. ADVANCED PRNG MODULE: CONTEXT-TREE WEIGHTING (CTW) HIGH-ORDER MEMORY
-    // =========================================================================
-    const ctw_prior = new Float64Array(10);
-    ctw_prior.fill(0.10);
-    {
-      const depthDepthLimit = 4; // Tracks down to multi-layer Order-4 history paths simultaneously
-      let contextNodeKey = 0;
-      
-      // Traverse history tree backwards up to the depth depth threshold limit boundary
-      for (let depth = 0; depth < depthDepthLimit; depth++) {
-        const lookbackIdx = N - 2 - depth;
-        if (lookbackIdx >= 0) {
-          const historicalDigitVal = this.buffer[lookbackIdx];
-          contextNodeKey = (contextNodeKey << 3) ^ historicalDigitVal;
-          const nodeAddressIndex = (contextNodeKey & 4095);
-          
-          // Increment tree binary state trajectory registers
-          const bitParitySide = (currDigit % 2 === 0) ? 0 : 1;
-          this.ctw_tree_counts[nodeAddressIndex * 2 + bitParitySide]++;
-          
-          // Compute log-likelihood weighting allocations dynamically
-          const zeroCount = this.ctw_tree_counts[nodeAddressIndex * 2 + 0];
-          const oneCount = this.ctw_tree_counts[nodeAddressIndex * 2 + 1];
-          this.ctw_node_weights[nodeAddressIndex] = Math.log((zeroCount + 0.5) / (zeroCount + oneCount + 1.0));
-        }
-      }
-
-      // Map context node weights directly into target algorithmic predictions
-      for (let j = 0; j < 10; j++) {
-        const structuralNodeAddress = (contextNodeKey ^ j) & 4095;
-        const probabilityBiasFromWeight = Math.abs(this.ctw_node_weights[structuralNodeAddress]);
-        const boundedCtwDensity = clamp(1.0 / (1.0 + probabilityBiasFromWeight), 0.01, 0.90);
-        ctw_prior[j] = 0.85 * ctw_prior[j] + 0.15 * boundedCtwDensity;
-      }
+ 
+    let sumQuadraticProb = 0.0;
+    for (let d = 0; d < 10; d++) {
+      const pEmp = this.freq100[d] / N;
+      sumQuadraticProb += pEmp * pEmp;
     }
+    this.renyi_entropy_q2 = sumQuadraticProb > 0 ? -Math.log2(sumQuadraticProb) : Math.log2(10);
 
-    // =========================================================================
-    // 6. ADVANCED PRNG MODULE: BERLEKAMP-MASSEY LINEAR COMPLEXITY PROFILE
-    // =========================================================================
-    {
-      const maxBmLength = Math.min(this.count, 64);
-      const s = new Int32Array(maxBmLength);
-      
-      // Load current sequence data into binary state tracking frames
-      for (let i = 0; i < maxBmLength; i++) {
-        s[i] = (this.buffer[this.count - maxBmLength + i] % 2 === 0) ? 0 : 1;
-      }
-
-      // Initialize shift registers and feedback connectivity correction vectors
-      // Set the feedback connection roots cleanly across all array indices using loop index tracker 'k'
-      for (let k = 0; k < 64; k++) {
-        this.bm_scratch_C[k] = 1;
-        this.bm_scratch_B[k] = 1;
-      }
-
-      let L = 0; // Current computed discrete linear complexity length register
-      let m = -1; // System linear step shift memory register anchor
-      
-      
-
-      // Execute Berlekamp-Massey discrete loop minimization passes
-      for (let i = 0; i < maxBmLength; i++) {
-        let discrepancy = s[i];
-        for (let j = 1; j <= L; j++) {
-          if (i - j >= 0) {
-            discrepancy ^= this.bm_scratch_C[j] * s[i - j];
-          }
-        }
-
-        if (discrepancy !== 0) {
-          const temp_T = new Int32Array(64);
-          temp_T.set(this.bm_scratch_C);
-          const shiftDistanceIndex = i - m;
-
-          for (let j = 0; j < 64 - shiftDistanceIndex; j++) {
-            this.bm_scratch_C[j + shiftDistanceIndex] ^= this.bm_scratch_B[j];
-          }
-
-          if (2 * L <= i) {
-            L = i + 1 - L;
-            m = i;
-            this.bm_scratch_B.set(temp_T);
-          }
-        }
-      }
-
-      this.bm_current_linear_complexity = clamp(L, 0, 64);
-      this.bm_complexity_profile[this.deltaCount % 64] = this.bm_current_linear_complexity;
+    this.freqMicro.fill(0);
+    const preMicroStart = Math.max(0, N - this.microWindow);
+    const preMicroLen = Math.max(1, N - preMicroStart);
+    for (let i = preMicroStart; i < N; i++) this.freqMicro[this.buffer[i]]++;
+    const rowOff = currDigit * 10;
+    let mrfSum = 0.0;
+    for (let j = 0; j < 10; j++) {
+      const microDens = this.freqMicro[j] / preMicroLen;
+      const pot = Math.exp(-1.5 * Math.abs(this.T1[rowOff + j] - microDens));
+      this.mrf_clique_potentials[rowOff + j] = pot;
+      mrfSum += pot;
     }
-
-    // =========================================================================
-    // PARALLEL DISCRETE PRNG ENGINE STRUCTURE TRACKING CHANNELS
-    // =========================================================================
-    const prng_ensemble_prior = new Float64Array(10);
-    prng_ensemble_prior.fill(0.10);
-
-    // Security perimeter filter: if linear complexity drops, force safety dilution
-    if (this.bm_current_linear_complexity < (Math.min(this.count, 64) * 0.35)) {
-      for (let j = 0; j < 10; j++) {
-        prng_ensemble_prior[j] = 0.65 * prng_ensemble_prior[j] + 0.35 * ctw_prior[j];
-      }
-    }
-
-    // 1. Chaos Game Representation (CGR) Coordinate Quadrant Fractal Mapping
-    {
-      // Map discrete input string digits to exact corner vertices inside a bounding unit plane box
-      // Grid corners coordinates: 0-2 (Bottom Left), 3-4 (Top Left), 5-7 (Top Right), 8-9 (Bottom Right)
-      let vertexX = 0.0, vertexY = 0.0;
-      if (currDigit <= 2) { vertexX = 0.0; vertexY = 0.0; }
-      else if (currDigit <= 4) { vertexX = 0.0; vertexY = 1.0; }
-      else if (currDigit <= 7) { vertexX = 1.0; vertexY = 1.0; }
-      else { vertexX = 1.0; vertexY = 0.0; }
-
-      // Discrete step trajectory update: jump exactly 50% of the distance toward target anchor vertex
-      this.cgr_x = 0.5 * this.cgr_x + 0.5 * vertexX;
-      this.cgr_y = 0.5 * this.cgr_y + 0.5 * vertexY;
-
-      // Classify active coordinate vectors inside a discrete 4x4 coordinate spatial density quadrant
-      const gridX = Math.min(3, Math.max(0, Math.floor(this.cgr_x * 4)));
-      const gridY = Math.min(3, Math.max(0, Math.floor(this.cgr_y * 4)));
-      const spatialIndex = gridY * 4 + gridX;
-
-      // Apply historical trace attenuation decay to map state tracking memory loops
-      for (let i = 0; i < 16; i++) this.cgr_density_grid[i] *= 0.95;
-      this.cgr_density_grid[spatialIndex] += 0.05;
-
-      // Extract geometric density weights to apply safe structural tracking indicators
-      for (let j = 0; j < 10; j++) {
-        const structuralAnchorVertex = (j <= 2) ? 0 : (j <= 4) ? 4 : (j <= 7) ? 12 : 15;
-        const localizedCgrBiasWeight = this.cgr_density_grid[structuralAnchorVertex];
-        prng_ensemble_prior[j] = 0.85 * prng_ensemble_prior[j] + 0.15 * localizedCgrBiasWeight;
-      }
-    }
-
-    // 2. Order-2 Renyi Entropy Sensitivity Window Monitoring Envelope
-    {
-      let sumQuadraticProbabilities = 0.0;
-      for (let d = 0; d < 10; d++) {
-        const empiricalProbability = this.freq100[d] / N;
-        sumQuadraticProbabilities += empiricalProbability * empiricalProbability;
-        this.renyi_window_history[d] = empiricalProbability;
-      }
-      
-      // Calculate Order-2 Renyi Entropy equation parameters: H_2 = -log2(Σ p_i^2)
-      this.renyi_entropy_q2 = sumQuadraticProbabilities > 0 ? -Math.log2(sumQuadraticProbabilities) : Math.log2(10);
-
-      // Defensive ceiling fallback check: if entropy plunges inside structural sequence repeating zones, mute skews
-      if (this.renyi_entropy_q2 < 2.65) {
-        for (let j = 0; j < 10; j++) {
-          prng_ensemble_prior[j] = 0.70 * prng_ensemble_prior[j] + 0.30 * 0.10;
-        }
-      }
-    }
-
-        // 3. Discrete Markov Random Fields Spatial Gibbs Clique Energy States
-    {
-      this.freqMicro.fill(0);
-      const preMicroStart = Math.max(0, N - this.microWindow);
-      for (let i = preMicroStart; i < N; i++) {
-        this.freqMicro[this.buffer[i]]++;
-      }
-      const currentTransitionRowStartOffset = currDigit * 10;
-      let totalCliqueGridSystemEnergy = 0.0;
-
-      
-      // Compute spatial cliques potentials over structural lookback limits
-      for (let j = 0; j < 10; j++) {
-        const microHistoricalFrequentistDensity = this.freqMicro[j] / this.microWindow;
-        // Map Gibbs clique potential configuration boundaries using energy density functions
-        this.mrf_clique_potentials[currentTransitionRowStartOffset + j] = Math.exp(-1.5 * Math.abs(this.T1[currentTransitionRowStartOffset + j] - microHistoricalFrequentistDensity));
-        totalCliqueGridSystemEnergy += this.mrf_clique_potentials[currentTransitionRowStartOffset + j];
-      }
-
-      // Infuse Gibbs random field energy priors safely back into parallel tracking vectors
-      if (totalCliqueGridSystemEnergy > 0) {
-        for (let j = 0; j < 10; j++) {
-          const spatialGibbsPriorDensity = this.mrf_clique_potentials[currentTransitionRowStartOffset + j] / totalCliqueGridSystemEnergy;
-          prng_ensemble_prior[j] = 0.80 * prng_ensemble_prior[j] + 0.20 * spatialGibbsPriorDensity;
-        }
-      }
-    }
+    const mrfAlignment = mrfSum / 10.0;
 
       // 4. Keep M^D transition matrix mathematically pure for horizon D
      // (Prevent 1-step heuristics from overwriting D-step transition probabilities)
@@ -2469,6 +2236,8 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       amiLags,
       lzwRatio: lzw,
       hurstH,
+      renyiH2: this.renyi_entropy_q2,
+      mrfAlignment,
       cusum: this.cusumAcc,
       cusumShift,
       lorenzWing,
