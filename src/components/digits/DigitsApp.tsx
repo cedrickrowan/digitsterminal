@@ -381,7 +381,10 @@ export default function DigitsApp() {
         navResultRef.current = displayNav;
         setNavResult(displayNav);
         
-        if (ready) {
+        // Only act on a result computed for the newest tick; a result that arrives after
+        // later ticks were already counted would beep late and shift the entry schedule.
+        const navIsCurrent = !!nav && nav.tickId === totalTicksRef.current;
+        if (ready && navIsCurrent) {
           navReadyAtRef.current = performance.now();
           alertTickIdRef.current = nav?.tickId ?? 0;
           navWasReadyRef.current = true;
@@ -408,7 +411,8 @@ export default function DigitsApp() {
             const botJump = Math.max(0, Number(currentCfg.navThresholds?.botJumpTicks ?? 3));
             const maxRuns = Math.min(20, Math.max(1, Math.floor(Number(currentCfg.navThresholds?.maxContracts ?? 5))));
             const dur = Math.max(1, currentCfg.duration);
-            const entryTick = totalTicksRef.current + entryDelay;
+            const signalTick = nav!.tickId;
+            const entryTick = signalTick + entryDelay;
             const firstSettle = entryTick + dur;
             const checkTicks: number[] = [];
             for (let c = 0; c < maxRuns; c++) {
@@ -427,7 +431,7 @@ export default function DigitsApp() {
               barrier: currentCfg.barrier,
               side,
             });
-            setOpenEntry({ price: entryPrice, tick: totalTicksRef.current });
+            setOpenEntry({ price: entryPrice, tick: signalTick });
             setMatched(false);
             setSignals((prev) => [
               ...prev.slice(-999),
@@ -442,10 +446,12 @@ export default function DigitsApp() {
                 mode: currentCfg.mode,
                 pip: clientRef.current?.getPipSize() ?? decimalsForSymbol(currentCfg.symbol),
                 entryPrice,
-                entryTick: totalTicksRef.current,
+                entryTick: signalTick,
               },
             ]);
           }
+       } else if (ready) {
+          // READY but computed for an older tick: skip it, the newer tick's result follows.
         } else if (!ready && navWasReadyRef.current) {
           cancelLeadUpFire();
           navReadyAtRef.current = 0;
@@ -1002,7 +1008,9 @@ export default function DigitsApp() {
   const purchaseInMs = countdownMs - cfg.latencyOffsetMs;
   // Navigator 600 ms human-response window (numeric countdown, no progress bar)
   const navReady = navResult?.alertDecision === "READY / MANUAL ALERT";
-  const navElapsed = navReady && navReadyAtRef.current > 0 ? Math.round(performance.now() - navReadyAtRef.current) : 0;
+  const navElapsedRaw = navReady && navReadyAtRef.current > 0 ? Math.round(performance.now() - navReadyAtRef.current) : 0;
+  // One countdown for every panel: the window closes at the cutoff OR at the next-tick buy deadline, whichever is first.
+  const navElapsed = Math.max(navElapsedRaw, (navResult?.executionCutoffMs ?? 600) - purchaseInMs);
   useEffect(() => {
     if (!navReady) {
       cancelLeadUpFire();
