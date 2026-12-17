@@ -737,7 +737,7 @@ export default function DigitsApp() {
           });
           // hard resubscribe so the server sends fresh state instead of us
           // replaying whatever the socket buffered.
-          clientRef.current?.subscribeTicks(cfgRef.current.symbol, Math.min(MAX_BUFFER, Math.max(900, cfgRef.current.lookback)));
+          clientRef.current?.subscribeTicks(cfgRef.current.symbol, Math.min(MAX_BUFFER, Math.max(2, Math.round(cfgRef.current.lookback || 100)))
           return;
         }
         // Cadence-aware: 1s indices ≈1000ms, plain indices ≈2000ms.
@@ -855,7 +855,7 @@ export default function DigitsApp() {
   useEffect(() => {
   if (!connected || !clientRef.current) return;
   resetAnalysis();
-  clientRef.current.subscribeTicks(cfg.symbol, Math.min(MAX_BUFFER, Math.max(900, cfgRef.current.lookback)));
+  clientRef.current.subscribeTicks(cfg.symbol, Math.min(MAX_BUFFER, Math.max(2, Math.round(cfgRef.current.lookback || 100)))
 }, [cfg.symbol, connected, resetAnalysis]);
 
   const tickKey = totalTicksRef.current;
