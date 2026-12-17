@@ -160,6 +160,69 @@ check("plain index: 400ms RTT passes the 500ms gate", rPlainOk.pingThresholdMs =
 const rNoRtt = run(0, { ...allOff, multiHit: true }, thr, "R_100", NaN);
 check("missing RTT fails closed", !rNoRtt.latencyGatePassed && rNoRtt.alertDecision === "HOLD / UNSAFE LATENCY");
 
+const overUnderReadyDigits = [9, 1, 9, 8, 1, 2, 1, 4, 7, 5, 9, 7, 2, 7, 5, 5, 9, 9, 0, 2, 7, 9, 5, 7, 9];
+const overUnderReadyPrices = overUnderReadyDigits.map((_, i) => 1000 + i * 0.01);
+const overUnderInput = {
+  price: overUnderReadyPrices[overUnderReadyPrices.length - 1],
+  pip: 2,
+  epoch: 1,
+  duration: 1,
+  symbol: "R_100",
+  rttMs: 100,
+  market: "overunder" as const,
+  barrier: 4,
+  predictDigit: 4,
+  navThresholds: { ...thr, barrierPct: 50, entryDelayTicks: 0, botJumpTicks: 0, maxContracts: 1 },
+};
+const overUnderBarrierEngine = new DigitsEngine(25);
+const overUnderBarrierResult = overUnderBarrierEngine.evaluateSnapshot(
+  overUnderReadyDigits,
+  overUnderReadyPrices,
+  { ...overUnderInput, navRules: { ...allOff, barrier: true } },
+);
+const overUnderBarrierRule = overUnderBarrierResult?.navRuleHits.find((hit) => hit.rule === "barrier");
+check(
+  "O/U barrier rule reports the selected O/U recommendation, not the hidden digit target",
+  !!overUnderBarrierResult?.overUnder &&
+    overUnderBarrierResult.overUnder.rec === "OVER" &&
+    !!overUnderBarrierRule?.pass &&
+    overUnderBarrierResult.alertDecision === "READY / MANUAL ALERT",
+);
+const overUnderFailedRuleEngine = new DigitsEngine(25);
+const overUnderFailedRuleResult = overUnderFailedRuleEngine.evaluateSnapshot(
+  overUnderReadyDigits,
+  overUnderReadyPrices,
+  {
+    ...overUnderInput,
+    navRules: { ...allOff, barrier: true, ensemble: true },
+    navThresholds: { ...overUnderInput.navThresholds, triggerEnsembleAbove: 101 },
+  },
+);
+check(
+  "a failing enabled Navigator rule blocks an otherwise READY O/U recommendation",
+  overUnderFailedRuleResult?.overUnder?.rec === "OVER" &&
+    overUnderFailedRuleResult.navRuleHits.some((hit) => hit.rule === "ensemble" && !hit.pass) &&
+    overUnderFailedRuleResult.alertDecision === "HOLD / RULES NOT MET",
+);
+
+const weakPersistenceDigits = [2, 6, 5, 3, 8, 7, 0, 2, 3, 0, 8, 9, 4, 2, 1, 9, 2, 9, 0, 4, 4, 6, 4, 6, 8];
+const weakPersistencePrices = weakPersistenceDigits.map((_, i) => 1000 + i * 0.01);
+const weakPersistenceEngine = new DigitsEngine(25);
+const weakPersistenceResult = weakPersistenceEngine.evaluateSnapshot(
+  weakPersistenceDigits,
+  weakPersistencePrices,
+  {
+    ...overUnderInput,
+    price: weakPersistencePrices[weakPersistencePrices.length - 1],
+    navRules: allOff,
+  },
+);
+check(
+  "O/U recommendation is held when barrier-zone persistence is below fair + 1%",
+  weakPersistenceResult?.overUnder?.rec === "HOLD" &&
+    weakPersistenceResult.overUnder.holdReason.includes("persistence below fair + 1%"),
+);
+
 // Delay=0, Jump=0, Duration=5, Max Contracts=5 settles at T+5,10,15,20,25 —
 // identical tick indices to Delay=4, Jump=4, Duration=1, Max Contracts=5.
 const engDur5ZeroDelay = new DigitsEngine(25);

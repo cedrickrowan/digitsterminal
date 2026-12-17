@@ -586,7 +586,13 @@ hits.push({
     const reqUnderZone = ou.requiredUnderProb;
     const multiOverOk = totalContracts <= 1 || multiOverAvg > fairOverZone;
     const multiUnderOk = totalContracts <= 1 || multiUnderAvg > fairUnderZone;
-    if (isDiffers) {
+    if (market === "overunder") {
+      barrierPass = ou.rec !== "HOLD";
+      barrierProb = ou.prob;
+      barrierDetail = ou.rec === "HOLD"
+        ? ou.holdReason
+        : `${ou.rec} ${ou.barrier} ${pctOf(ou.prob)} meets O/U strategy gates`;
+    } else if (isDiffers) {
       if (target === ou.barrier) {
         barrierPass = !ou.deadZone;
         barrierProb = 1 - ou.pTie;
@@ -2289,11 +2295,13 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       if (combinedDiffersReady) alertDecision = "READY / MANUAL ALERT";
       else alertDecision = "HOLD / RULES NOT MET";
         } else if (market === "overunder" || market === "evenodd" || market === "risefall") {
+      const selectedRulesPass = selectedCount === 0 || (allSelectedPass && allRulesIncreasing);
       const sideReady =
         (market === "overunder" && !!overUnder && overUnder.rec !== "HOLD") ||
         (market === "evenodd" && !!evenOdd && evenOdd.rec !== "HOLD") ||
         (market === "risefall" && !!riseFall && riseFall.rec !== "HOLD");
-      alertDecision = sideReady ? "READY / MANUAL ALERT" : "HOLD / RULES NOT MET";
+      const rulesPassForMarket = market !== "overunder" || selectedRulesPass;
+      alertDecision = sideReady && rulesPassForMarket ? "READY / MANUAL ALERT" : "HOLD / RULES NOT MET";
     }
 
         // Update previous-tick baselines ONLY when a new tick arrives (not on UI slider recompute)
@@ -2652,6 +2660,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       !tieBlocked &&
       zoneClusteringOk &&
       futureOverClear &&
+      overPersistOk &&
       overFreshOk &&
       overStreakOk &&
       overMultiHitOk &&
@@ -2668,6 +2677,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       !tieBlocked &&
       zoneClusteringOk &&
       futureUnderClear &&
+      underPersistOk &&
       underFreshOk &&
       underStreakOk &&
       underMultiHitOk &&
@@ -2742,6 +2752,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       const futureOk = leadOver ? futureOverClear : futureUnderClear;
       const multiOk = leadOver ? overMultiHitOk : underMultiHitOk;
       const pairOk = leadOver ? overPairOk : underPairOk;
+      const persistOk = leadOver ? overPersistOk : underPersistOk;
       const parityOk = leadOver ? overParityOk : underParityOk;
       const trendOk = leadOver ? overRising : underRising;
       const freshOk = leadOver ? overFreshOk : underFreshOk;
@@ -2749,6 +2760,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       if (!freshOk) ouReasons.push(`Tired/exhausted ${sideLabel} digits`);
       if (!streakOk) ouReasons.push(`${sideLabel} wave outside ${leadOver ? minOverWave : minUnderWave}..${leadOver ? maxOverWave : maxUnderWave}`);
       if (pSide < reqSide) ouReasons.push(`${sideLabel} ${(pSide * 100).toFixed(1)}% < req ${(reqSide * 100).toFixed(1)}%`);
+      if (!persistOk) ouReasons.push(`${sideLabel} persistence below fair + 1%`);
       if (momSide < minMomentum) ouReasons.push(`ΔP ${(momSide * 100).toFixed(1)}% < min +${(minMomentum * 100).toFixed(1)}%`);
       else if (momSide > maxMomentum) ouReasons.push(`ΔP +${(momSide * 100).toFixed(1)}% > max +${(maxMomentum * 100).toFixed(1)}%`);
       if (!zoneClusteringOk) ouReasons.push(`Whipsaw Runs Z ${zoneRunsZ.toFixed(2)} ≥ 1.75`);

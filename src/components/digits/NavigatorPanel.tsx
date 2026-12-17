@@ -125,8 +125,8 @@ function OverUnderView({ b, duration, deadZonePct = 10 }: { b: OverUnderBlock; d
         <span className={`text-right ${b.momentumUnder > 0 ? "text-success" : b.momentumUnder < 0 ? "text-danger" : ""}`}>
           {pct1(b.momentumUnder)}
         </span>
-       <span className="text-muted-foreground">Baseline over</span>
-        <span className="text-right">{pct(b.baselineOver)}</span>
+        <span className="text-muted-foreground">Fair baseline over</span>
+        <span className="text-right">{pct((9 - b.barrier) / 10)}</span>
         {b.multiHitProb > 0 && (
           <>
             <span className="text-muted-foreground">Multi-hit ≥2 / pair</span>
