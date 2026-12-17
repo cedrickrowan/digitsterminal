@@ -389,7 +389,9 @@ export default function DigitsApp() {
           alertTickIdRef.current = nav?.tickId ?? 0;
           navWasReadyRef.current = true;
           const isAlertAudioMarket = currentCfg.market === "matches" || currentCfg.market === "differs";
-          if (armedRef.current && feedSafe && isAlertAudioMarket) {
+          const sinceTickMs = lastArrivalRef.current ? performance.now() - lastArrivalRef.current : 0;
+          const buyWindowMs = cadenceOf(currentCfg.symbol, gapsRef.current?.median() ?? 0) - sinceTickMs - currentCfg.latencyOffsetMs;
+          if (armedRef.current && feedSafe && isAlertAudioMarket && buyWindowMs > 0) {
             cancelLeadUpFire();
             beep();
             setFlash(true);
