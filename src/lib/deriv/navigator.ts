@@ -8,11 +8,12 @@
 //  • DYNAMIC BUFFER: the engine buffer scales to the selected Lookback
 //    (25 / 50 / 100) instead of being hard-coded to 100. The transition
 //    matrix, runs test, KL, KS, AMI, LZW and fatigue windows all scale with it.
-//  • OVER/UNDER engine: horizon side probabilities via [M^D] row sums,
+//  • OVER/UNDER engine: settlement-horizon side probabilities via [M^S] row sums,
+//    where S = entry delay + contract duration,
 //    barrier tie (dead-zone) filter at 10%, micro-window momentum delta-P
 //    against the full-buffer baseline, and a recommendation with velocity.
 //  • EVEN/ODD engine: horizon parity via matrix exponentiation
-//    P(Even) = Σ_even [M^D]_{s0,d}, corroborated by the Wald–Wolfowitz runs
+//    P(Even) = Σ_even [M^S]_{s0,d}, corroborated by the Wald–Wolfowitz runs
 //    Z-score and micro momentum.
 //  • RISE/FALL engine: price-increment (ΔS) analysis cleanly separated from
 //    digit modulo arithmetic — up/down momentum, baseline vs micro-window
@@ -67,11 +68,11 @@ export interface DigitMetrics {
   digit: number;
   landingProb: number; // Exact probability of landing on tick t+settleStep
   atLeastOneHitProb: number; // Exact probability of >= 1 win across C1..Max Contracts
-  multiHitProb: number; // Exact probability of >= 2 appearances across contract schedule
-  consecProb: number; // Exact probability of D consecutive appearances
-  pairProb: number; // Exact probability of >= 1 adjacent pair (d,d)
-  tripleProb: number; // Exact probability of >= 1 adjacent triple (d,d,d)
-  threeHitProb: number; // Exact probability of >= 3 appearances in {t+1..t+D}
+  multiHitProb: number; // P(at least 2 winning contract settlements across the configured schedule)
+  consecProb: number; // P(D consecutive winning contract settlements)
+  pairProb: number; // P(at least one pair of consecutive winning contract settlements)
+  tripleProb: number; // P(at least one triple of consecutive winning contract settlements)
+  threeHitProb: number; // P(at least 3 winning contract settlements across the configured schedule)
   status: "FRESH" | "TIRED" | "TOP_PICK";
   fatigueScore: number; // Appearances in the scaled tail window
 }
@@ -82,9 +83,9 @@ export type TickTrendDir = "up" | "down" | "flat";
 
 export interface OverUnderBlock {
   barrier: number;
-  pOver: number; // Σ_{d>barrier} [M^D]_{s0,d}
-  pUnder: number; // Σ_{d<barrier} [M^D]_{s0,d}
-  pTie: number; // [M^D]_{s0,barrier} — landing exactly on the barrier
+  pOver: number; // Σ_{d>barrier} [M^S]_{s0,d}, S = entry delay + duration
+  pUnder: number; // Σ_{d<barrier} [M^S]_{s0,d}
+  pTie: number; // [M^S]_{s0,barrier} — landing exactly on the barrier
   baselineOver: number; // full-buffer frequency of over-side digits
   baselineUnder: number;
   deadZone: boolean; // barrier tie probability >= 10% → signal blocked
@@ -103,7 +104,7 @@ export interface OverUnderBlock {
 }
 
 export interface ParityBlock {
-  pEven: number; // Σ_{even d} [M^D]_{s0,d}
+  pEven: number; // Σ_{even d} [M^S]_{s0,d}, S = entry delay + duration
   pOdd: number;
   baselineEven: number; // full-buffer even frequency
   momentumEven: number; // micro-window even fraction − baseline (ΔP)
@@ -230,16 +231,16 @@ export const NAV_RULE_LABELS: Record<keyof NavRuleToggles, string> = {
   deviation: "|Δ from 10%| >",
 
   // 11 Navigator rules
-  multiHit: "Multi-hit ≥2 (D)",
-  pairRun: "Pair/Run (d,d)",
-  landing: "Landing t+D",
+  multiHit: "Multi-hit ≥2 contracts",
+  pairRun: "Contract pair/run",
+  landing: "C1 landing",
   freshness: "Fresh (anti-tired)",
   parity: "Parity confluence",
   barrier: "O/U confluence",
   lowEntropy: "Low Entropy",
   antiRepeat: "Anti-Repeat",
   frequencyEnvelope: "Freq envelope [min, max]%",
-  markovD: "Markov D-Step",
+  markovD: "Settlement Markov",
   hurstFilter: "Hurst Non-Random (H)",
   macroConfluence: "Macro Confluence Gate",
   lorenzStable: "Lorenz Wing Stable",
@@ -343,6 +344,10 @@ function buildNavRuleHits(
         ? `→${ens.topDigit}≠${target} (P=${ensTargetPct.toFixed(0)}% ≤ ${t.triggerEnsembleAbove}%)`
         : `→${ens.topDigit} ${ensConfPct.toFixed(0)}% > ${t.triggerEnsembleAbove}%`,
   });
+
+  const delayTicks = Math.max(0, Number(t.entryDelayTicks ?? 1));
+  const targetStep =
+    contractProbs[0]?.step ?? Math.max(1, delayTicks + Math.max(1, duration));
 
   // 2. Markov target probability at the configured entry-delay horizon.
   const markovEntryStep = Math.max(0, Math.floor(Number(t.entryDelayTicks ?? 1)));
@@ -484,7 +489,7 @@ const mHitThr = t.multiHitPct ?? 7;
 const mHitSpan = maxRuns;
 hits.push({
   rule: "multiHit",
-  label: `Multi-hit ≥ 2 (${mHitSpan})`,
+  label: NAV_RULE_LABELS.multiHit,
   enabled: on("multiHit"),
   pass: mHitSpan < 2 ? true : (isDiffers ? mHit <= mHitThr : mHit >= mHitThr),
   metric: mHit,
@@ -512,8 +517,6 @@ hits.push({
   });
 
     // 10. Exact Multi-Contract Settlement (Matches: C1 >= thr; Differs: C1 & all future contracts <= thr)
-  const delayTicks = Math.max(0, Number(t.entryDelayTicks ?? 1));
-  const targetStep = delayTicks + duration;
   const landingPctUsed = isDiffers ? (t.differsProbabilityCeilingPct ?? t.landingPct) : t.landingPct;
   const landingThr = landingPctUsed / 100;
   const allFutureSuppressed = contractProbs.every((cp) => cp.prob <= landingThr);
@@ -704,8 +707,8 @@ hits.push({
     metric: markovDPct,
     slopeDir: isDiffers ? "down" : "up",
     detail: isDiffers
-      ? `M^D ${markovDPct.toFixed(1)}% ≤ ${t.markovDPct}% (differs)`
-      : `M^D ${markovDPct.toFixed(1)}% ≥ ${t.markovDPct}%`,
+      ? `M^${targetStep} ${markovDPct.toFixed(1)}% ≤ ${t.markovDPct}% (differs)`
+      : `M^${targetStep} ${markovDPct.toFixed(1)}% ≥ ${t.markovDPct}%`,
   });
 
   // 18. Hurst Exponent Non-Randomness Filter (Matches: |H - 0.5| >= edge; Differs: |H - 0.5| <= edge)
@@ -1636,8 +1639,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     }
     const mrfAlignment = mrfSum / 10.0;
 
-      // 4. Keep M^D transition matrix mathematically pure for horizon D
-     // (Prevent 1-step heuristics from overwriting D-step transition probabilities)
+     // Keep the settlement-horizon matrix independent of one-step heuristics.
 
     // 3. Wald-Wolfowitz Runs Test on Parity (scaled to buffer size)
     let runs = 1;
@@ -2389,9 +2391,9 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
 
     /** Over/Under horizon engine (v3):
    *  3-way contract probabilities for 1..8:
-   *    P(Under) = Σ_{d < barrier} [M^D]_{s0,d}
-   *    P(Over)  = Σ_{d > barrier} [M^D]_{s0,d}
-   *    P(Tie)   = [M^D]_{s0,barrier} (House edge: both Over and Under lose)
+   *    P(Under) = Σ_{d < barrier} [M^S]_{s0,d}
+   *    P(Over)  = Σ_{d > barrier} [M^S]_{s0,d}
+   *    P(Tie)   = [M^S]_{s0,barrier} (House edge: both Over and Under lose)
    *  Sum is strictly 100%.
    *  Boundaries:
    *    Barrier 0: Over 0 only (digits 1-9 win, 0 loses). P(Under) = 0.
@@ -2786,7 +2788,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       holdReason,
     };
    }
-    /** Even/Odd horizon engine (v3): P(Even) = Σ_{even d} [M^D]_{s0,d} via
+    /** Even/Odd horizon engine (v3): P(Even) = Σ_{even d} [M^S]_{s0,d} via
    *  matrix exponentiation, corroborated by Wald–Wolfowitz pair/run clustering
    *  (runsZScore <= 0), micro-window momentum, fresh parity balance, and
    *  the live Session Edge Gate. */

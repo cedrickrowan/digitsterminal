@@ -203,11 +203,18 @@ const delayMarkov = run(
   { ...thr, entryDelayTicks: 2, maxContracts: 1 },
 );
 const markovRule = delayMarkov.navRuleHits.find((hit) => hit.rule === "markov");
+const settlementMarkovRule = delayMarkov.navRuleHits.find((hit) => hit.rule === "markovD");
 check(
   "legacy Markov uses entry-delay horizon independently of contract duration",
   !!markovRule &&
     Math.abs(markovRule.metric! - markovTargetProbability(0, 2) * 100) < 1e-10 &&
     markovRule.detail.startsWith("M^2 "),
+);
+check(
+  "settlement Markov reports and uses entry delay plus duration",
+  !!settlementMarkovRule &&
+    Math.abs(settlementMarkovRule.metric! - markovTargetProbability(0, 5) * 100) < 1e-10 &&
+    settlementMarkovRule.detail.startsWith("M^5 "),
 );
 const zeroDelayMarkovMiss = run(0, allOff, { ...thr, entryDelayTicks: 0, maxContracts: 1 });
 const zeroDelayMarkovHit = run(7, allOff, { ...thr, entryDelayTicks: 0, maxContracts: 1 });

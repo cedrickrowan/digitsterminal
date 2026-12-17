@@ -35,9 +35,9 @@ const NAV_RULE_META: {
   { key: "deviation", label: "|Δ from 10%| >", thr: "triggerDeviationPct", suffix: "%" },
 
   // Navigator 11 rules
-  { key: "multiHit", label: "Multi-hit ≥2 (D)", thr: "multiHitPct", suffix: "%" },
-  { key: "pairRun", label: "Pair/Run (d,d)", thr: "pairRunPct", suffix: "%" },
-  { key: "landing", label: "Landing t+D", thr: "landingPct", suffix: "%" },
+  { key: "multiHit", label: "Multi-hit ≥2 contracts", thr: "multiHitPct", suffix: "%" },
+  { key: "pairRun", label: "Contract pair/run", thr: "pairRunPct", suffix: "%" },
+  { key: "landing", label: "C1 landing", thr: "landingPct", suffix: "%" },
   { key: "freshness", label: "Fresh (anti-tired)" },
   { key: "parity", label: "Parity confluence", thr: "parityPct", suffix: "%" },
   { key: "barrier", label: "O/U confluence", thr: "barrierPct", suffix: "%" },

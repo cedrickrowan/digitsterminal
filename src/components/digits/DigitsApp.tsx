@@ -406,14 +406,6 @@ export default function DigitsApp() {
           }
          if (!wasReady && pendingSimRef.current.length === 0 && (currentCfg.mode === "alert" || (armedRef.current && feedSafe))) {
             const sigId = Date.now() + Math.random();
-            const fairRuns = Math.min(20, Math.max(1, Math.floor(Number(currentCfg.navThresholds?.maxContracts ?? 5))));
-            const fairSingle =
-              currentCfg.market === "matches" ? 0.1
-              : currentCfg.market === "differs" ? 0.9
-              : currentCfg.market === "overunder"
-                ? ((nav?.marketAction ?? "").toUpperCase().includes("UNDER") ? currentCfg.barrier / 10 : (9 - currentCfg.barrier) / 10)
-                : 0.5;
-            const fairClusterExpected = 1 - Math.pow(1 - fairSingle, fairRuns);
             const entryPrice = lastPriceRef.current;
             const actionUpper = (nav?.marketAction ?? "").toUpperCase();
             const side: "OVER" | "UNDER" | "EVEN" | "ODD" | "RISE" | "FALL" | undefined =
@@ -459,7 +451,7 @@ export default function DigitsApp() {
                 predicted: nav!.navTargetDigit,
                 market: currentCfg.market,
                 side: nav!.marketAction || side,
-                expected: fairClusterExpected,
+                expected: nav!.marketMultiContractProb,
                 mode: currentCfg.mode,
                 pip: clientRef.current?.getPipSize() ?? decimalsForSymbol(currentCfg.symbol),
                 entryPrice,

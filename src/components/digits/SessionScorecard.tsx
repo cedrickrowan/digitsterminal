@@ -7,9 +7,9 @@ interface Props {
   onResetSession?: () => void;
 }
 
-/** Session scorecard: realized simulated outcomes vs the engine's expected
- *  probability for the same entries. A positive edge means the engine is
- *  beating its own expectation over the session. */
+/** Compare realized outcomes with each signal's stored expected probability.
+ *  New entries carry the Navigator's modeled multi-contract win probability;
+ *  older entries without it fall back to the market's fair single-contract rate. */
 function defaultExpectedFor(s: Signal): number {
   const market = s.market ?? "matches";
   if (market === "differs") return 0.9;

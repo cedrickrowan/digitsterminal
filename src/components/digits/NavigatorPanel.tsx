@@ -141,7 +141,7 @@ function OverUnderView({ b, duration, deadZonePct = 10 }: { b: OverUnderBlock; d
   );
 }
 
-/** Even/Odd horizon block: parity probabilities via M^D, runs-test
+/** Even/Odd block: settlement-horizon parity probabilities, runs-test
  *  corroboration and micro momentum. */
 function ParityView({ b, runsZ, duration }: { b: ParityBlock; runsZ: number; duration: number }) {
   const corroborates = runsZ <= 0.5;
@@ -294,13 +294,13 @@ function NavigatorPanelImpl({ result, alertElapsedMs, waiting, filled, size, mar
                   </span>
                   <span className="text-muted-foreground">landing t+{result.settleStep ?? result.selectedDuration}</span>
                   <span className="text-right">{pct(result.digits[result.navTargetDigit]?.landingProb ?? 0)}</span>
-                  <span className="text-muted-foreground">consecutive D</span>
+                  <span className="text-muted-foreground">D consecutive contract wins</span>
                   <span className="text-right">{pct(result.digits[result.navTargetDigit]?.consecProb ?? 0)}</span>
-                  <span className="text-muted-foreground">adj pair</span>
+                  <span className="text-muted-foreground">consecutive contract pair</span>
                   <span className="text-right">{pct(result.digits[result.navTargetDigit]?.pairProb ?? 0)}</span>
-                  <span className="text-muted-foreground">adj triple</span>
+                  <span className="text-muted-foreground">consecutive contract triple</span>
                   <span className="text-right">{pct(result.digits[result.navTargetDigit]?.tripleProb ?? 0)}</span>
-                  <span className="text-muted-foreground">≥3 hits</span>
+                  <span className="text-muted-foreground">≥3 winning contracts</span>
                   <span className="text-right">{pct(result.digits[result.navTargetDigit]?.threeHitProb ?? 0)}</span>
                 </div>
               </div>
