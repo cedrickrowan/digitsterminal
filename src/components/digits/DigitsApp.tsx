@@ -553,6 +553,12 @@ export default function DigitsApp() {
     sessionStartTickRef.current = 0;
     lastPriceRef.current = 0;
     pendingTicksRef.current = [];
+    if (pendingSimRef.current.length > 0) {
+      const voidIds = new Set(pendingSimRef.current.map((p) => p.id));
+      setSignals((prev) =>
+        prev.map((s) => (voidIds.has(s.id) ? { ...s, entryPrice: undefined, reason: `${s.reason} · voided (reset)` } : s)),
+      );
+    }
     pendingSimRef.current = [];
     setNavResult(null);
     navReadyAtRef.current = 0;
