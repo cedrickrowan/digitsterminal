@@ -799,6 +799,7 @@ export class DigitsEngine {
   private readonly T1: Float64Array = new Float64Array(100);
   private readonly TD: Float64Array = new Float64Array(100);
   private readonly TSettle: Float64Array = new Float64Array(100);
+  private readonly TEntry: Float64Array = new Float64Array(100);
   private readonly scratchA: Float64Array = new Float64Array(100);
   private readonly scratchB: Float64Array = new Float64Array(100);
 
@@ -1802,8 +1803,8 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       const threeHitProb = this.computeHitCountProb(currDigit, d, D, 3, this.dpHitB, this.dpHitA, botJump, entryDelay, totalContracts);
       const pairProb = this.computeRunAtLeastOnce(currDigit, d, D, 2, this.dpRunA, this.dpRunB, botJump, entryDelay, totalContracts);
       const tripleProb = this.computeRunAtLeastOnce(currDigit, d, D, 3, this.dpRunB, this.dpRunA, botJump, entryDelay, totalContracts);
-      const consecProb = D <= 1
-        ? landingProb
+      const consecProb = D === 1
+        ? atLeastOneHitProb
         : this.computeRunAtLeastOnce(currDigit, d, D, D, this.dpRunA, this.dpRunB, botJump, entryDelay, totalContracts);
       digitMetrics.push({
         digit: d,
@@ -2028,8 +2029,9 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const navRulesEnabled = !!input.navRules && Object.values(input.navRules).some(Boolean);
     
     const pMarkovDTarget = this.TSettle[currOffset + targetDigit];
-        // Markov rule is graded on the same C1 settlement tick (t + Entry Delay + Duration) as every other rule
-    const pMarkovDelayTarget = pMarkovDTarget;
+    const markovEntryStep = Math.max(1, entryDelay);
+    this.matPower10x10(this.T1, markovEntryStep, this.TEntry);
+    const pMarkovDelayTarget = this.TEntry[currOffset + targetDigit];
         // Evaluate exact settlement probabilities across Contracts 1..maxContracts
     const firstSettleTargetProb = this.TSettle[currOffset + targetDigit];
     const contractProbs: { step: number; prob: number }[] = [{ step: settleStep, prob: firstSettleTargetProb }];

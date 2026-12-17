@@ -96,6 +96,30 @@ function run(target: number, rules: NavRuleToggles, thresholds = thr, symbol = "
   return r;
 }
 
+function markovTargetProbability(target: number, horizon: number): number {
+  const transitions = Array.from({ length: 10 }, () => new Array<number>(10).fill(1));
+  for (let i = 0; i < digits.length - 1; i++) {
+    transitions[digits[i]][digits[i + 1]]++;
+  }
+  for (const row of transitions) {
+    const total = row.reduce((sum, probability) => sum + probability, 0);
+    for (let i = 0; i < row.length; i++) row[i] /= total;
+  }
+
+  let state = new Array<number>(10).fill(0);
+  state[digits[digits.length - 1]] = 1;
+  for (let step = 0; step < horizon; step++) {
+    const next = new Array<number>(10).fill(0);
+    for (let from = 0; from < 10; from++) {
+      for (let to = 0; to < 10; to++) {
+        next[to] += state[from] * transitions[from][to];
+      }
+    }
+    state = next;
+  }
+  return state[target];
+}
+
 console.log("Digits Navigator trigger rules");
 const base = run(0, allOff);
 if (!base) {
@@ -173,6 +197,19 @@ check(
     Math.abs(rDur5ZeroDelay.digits[0].multiHitProb - rDur1Jump4.digits[0].multiHitProb) < 1e-12,
 );
 
+const delayMarkov = run(
+  0,
+  allOff,
+  { ...thr, entryDelayTicks: 2, maxContracts: 1 },
+);
+const markovRule = delayMarkov.navRuleHits.find((hit) => hit.rule === "markov");
+check(
+  "legacy Markov uses entry-delay horizon independently of contract duration",
+  !!markovRule &&
+    Math.abs(markovRule.metric! - markovTargetProbability(0, 2) * 100) < 1e-10 &&
+    markovRule.detail.startsWith("M^2 "),
+);
+
 const oneContractEngine = new DigitsEngine(25);
 const oneContractResult = oneContractEngine.evaluateSnapshot(digits, prices, {
   price: prices[prices.length - 1],
@@ -201,6 +238,29 @@ check(
     oneContractMultiHit.detail.includes("N/A") &&
     oneContractPairRun?.pass === true &&
     oneContractPairRun.detail.includes("N/A"),
+);
+
+const oneTickMultiContractEngine = new DigitsEngine(25);
+const oneTickMultiContractResult = oneTickMultiContractEngine.evaluateSnapshot(digits, prices, {
+  price: prices[prices.length - 1],
+  pip: 2,
+  epoch: 0,
+  duration: 1,
+  symbol: "R_100",
+  rttMs: 100,
+  market: "matches",
+  barrier: 4,
+  predictDigit: 0,
+  navRules: allOff,
+  navThresholds: { ...thr, entryDelayTicks: 1, botJumpTicks: 2, maxContracts: 4 },
+});
+check(
+  "D=1 consecutive probability includes all configured contract settlements",
+  !!oneTickMultiContractResult &&
+    Math.abs(
+      oneTickMultiContractResult.digits[0].consecProb -
+        oneTickMultiContractResult.digits[0].atLeastOneHitProb,
+    ) < 1e-12,
 );
 
 const parityEngine = new DigitsEngine(25);
