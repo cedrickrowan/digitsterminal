@@ -819,6 +819,7 @@ export default function DigitsApp() {
       },
     });
     clientRef.current = client;
+    client.subscribeTicks(cfgRef.current.symbol, Math.min(MAX_BUFFER, Math.max(2, Math.round(cfgRef.current.lookback || 100))));
     client.connect();
     if (token) client.setToken(token);
     }, [cancelLeadUpFire, pushSignal, resolveSims, scheduleRender, token]);
@@ -866,9 +867,9 @@ export default function DigitsApp() {
     const derived = useMemo(() => {
     const activeLb = Math.min(MAX_BUFFER, Math.max(2, Math.round(cfg.lookback || 100)));
     const win = buf.slice(-activeLb);
-    const win20 = buf.slice(-20);
-    const win50 = buf.slice(-50);
-    const win100 = buf.slice(-100);
+    const win20 = win.slice(-20);
+    const win50 = win.slice(-50);
+    const win100 = win.slice(-100);
         if (win.length === 0) {
       const flatFreq = new Array(10).fill(0);
       return {
@@ -894,7 +895,7 @@ export default function DigitsApp() {
     const followHorizon = entryDelay + Math.max(1, cfg.duration);
     const patternLen = Math.max(1, cfg.duration);
     const followPrefix: number[] | null =
-      buf.length >= 1 ? buf.slice(-Math.min(patternLen, buf.length)) : null;
+      win.length >= 1 ? win.slice(-Math.min(patternLen, win.length)) : null;
     const follow = followPrefix
       ? sequenceFollowups(win, followPrefix, followHorizon)
       : { probs: new Array(10).fill(0), total: 0, counts: [] };
