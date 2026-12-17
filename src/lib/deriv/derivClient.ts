@@ -315,6 +315,7 @@ export class DerivClient {
         }
         return;
       }
+      if (typeof msg.passthrough?.gen === "number" && msg.passthrough.gen !== this.generation) return;
       this.lastEpoch = times.length ? times[times.length - 1] : this.lastEpoch;
       this.lastTickAt = performance.now();
       const digits = prices.map((p) => lastDigit(p, pip, sym));
@@ -356,11 +357,12 @@ export class DerivClient {
       this.send({ forget: this.subId });
       this.subId = null;
     }
-    if (symbolChanged) this.send({ forget_all: "ticks" });
+    void symbolChanged;
+    this.send({ forget_all: "ticks" });
     if (!this.ws || this.ws.readyState !== 1) return;
 
     // 1) Seed history WITHOUT `subscribe` — always accepted by every region.
-    this.send({ ticks_history: symbol, end: "latest", count, style: "ticks" });
+    this.send({ ticks_history: symbol, end: "latest", count, style: "ticks", passthrough: { gen: this.generation } });
     // 2) Try the live stream. Rejections (region/app_id restrictions surface as
     //    "Symbol X is invalid") switch to polling and keep retrying quietly.
     this.streaming = false;
