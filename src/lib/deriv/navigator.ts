@@ -480,17 +480,17 @@ function buildNavRuleHits(
  // 8. Multi-hit >= 2 across contract settlement opportunities (Matches: >= thr; Differs: <= thr)
 const mHit = tm ? tm.multiHitProb * 100 : 0;
 const mHitThr = t.multiHitPct ?? 7;
-const mHitSpan = maxRuns === 1 && duration > 1 ? duration : maxRuns;
+const mHitSpan = maxRuns;
 hits.push({
   rule: "multiHit",
   label: `Multi-hit ≥ 2 (${mHitSpan})`,
   enabled: on("multiHit"),
-  pass: isDiffers ? mHit <= mHitThr : (mHitSpan < 2 ? false : mHit >= mHitThr),
+  pass: mHitSpan < 2 ? true : (isDiffers ? mHit <= mHitThr : mHit >= mHitThr),
   metric: mHit,
   slopeDir: isDiffers ? "down" : "up",
   detail: isDiffers
     ? `differs ≤ ${mHitThr}% (Live: ${mHit.toFixed(1)}%)`
-    : (mHitSpan < 2 ? `Impossible (span < 2)` : `≥ ${mHitThr}% (Live: ${mHit.toFixed(1)}%)`),
+    : (mHitSpan < 2 ? `N/A (needs ≥ 2 contracts)` : `≥ ${mHitThr}% (Live: ${mHit.toFixed(1)}%)`),
 });
 
   // 9. Adjacent pair inside horizon (Matches: >= thr; Differs: <= thr)
@@ -498,7 +498,7 @@ hits.push({
     rule: "pairRun",
     label: NAV_RULE_LABELS.pairRun,
     enabled: on("pairRun"),
-    pass: isDiffers ? tm.pairProb <= t.pairRunPct / 100 : tm.pairProb >= t.pairRunPct / 100,
+    pass: maxRuns < 2 ? true : (isDiffers ? tm.pairProb <= t.pairRunPct / 100 : tm.pairProb >= t.pairRunPct / 100),
     metric: tm.pairProb,
     slopeDir: isDiffers ? "down" : "up",
     detail: isDiffers
@@ -733,6 +733,29 @@ hits.push({
 }
 
 const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
+
+/** Anis-Lloyd expected R/S Hurst value for N purely random observations. */
+function logGamma(x: number): number {
+  const c = [76.18009172947146, -86.50532032941677, 24.01409824083091, -1.231739572450155, 0.1208650973866179e-2, -0.5395239384953e-5];
+  let y = x;
+  let t = x + 5.5;
+  t -= (x + 0.5) * Math.log(t);
+  let s = 1.000000000190015;
+  for (const ci of c) { y++; s += ci / y; }
+  return -t + Math.log((2.5066282746310005 * s) / x);
+}
+const hurstBaselineCache = new Map<number, number>();
+function expectedRandomHurst(N: number): number {
+  const cached = hurstBaselineCache.get(N);
+  if (cached !== undefined) return cached;
+  let sum = 0;
+  for (let i = 1; i < N; i++) sum += Math.sqrt((N - i) / i);
+  const g = N > 340 ? 1 / Math.sqrt((N * Math.PI) / 2) : Math.exp(logGamma((N - 1) / 2) - logGamma(N / 2)) / Math.sqrt(Math.PI);
+  const ers = ((N - 0.5) / N) * g * sum;
+  const h = Math.log(ers) / Math.log(N * 0.5);
+  hurstBaselineCache.set(N, h);
+  return h;
+}
 
 export class DigitsEngine {
   // Dynamic buffer size — scales to the user-selected Lookback (25/50/100).
@@ -1003,7 +1026,7 @@ export class DigitsEngine {
   const contractsSpan = Math.min(20, Math.max(1, Math.floor(maxContracts)));
   // Single contract with Duration D > 1 evaluates across all D ticks inside the contract window;
   // Multi-contract (contractsSpan > 1) evaluates across the exact contract settlement ticks.
-  const singleContractWindow = contractsSpan === 1 && D > 1;
+  const singleContractWindow = false; // Deriv grades only the final tick of each contract
   const opportunitySpan = singleContractWindow ? D : contractsSpan;
   if (opportunitySpan < requiredHits) return 0.0;
 
@@ -1075,7 +1098,7 @@ export class DigitsEngine {
     const initialDelay = entryDelay >= 0 ? entryDelay : 1;
     const postContractRest = botJump >= 0 ? botJump : 0;
     const contractsSpan = Math.min(20, Math.max(1, Math.floor(maxContracts)));
-    const singleContractWindow = contractsSpan === 1 && D > 1;
+    const singleContractWindow = false; // Deriv grades only the final tick of each contract
     const opportunitySpan = singleContractWindow ? D : contractsSpan;
     if (opportunitySpan < runLength) return 0.0;
 
@@ -1436,7 +1459,8 @@ export class DigitsEngine {
 
     const rs = range / stdDev;
     const h = Math.log(rs) / Math.log(N * 0.5);
-    return clamp(h, 0.05, 0.95);
+    // Remove the small-sample R/S bias so pure random data centres on H = 0.50
+    return clamp(h - expectedRandomHurst(N) + 0.5, 0.05, 0.95);
   }
 
   /** Live tick entry point: push digit + price, then run the full engine. */
@@ -1566,7 +1590,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       const p = (this.freqMicro[i] + 1e-5) / microCount;
       dKl += p * Math.log2(p / 0.1);
     }
-    this.emaKl = (1.0 - this.alpha) * this.emaKl + this.alpha * dKl;
+    if (isNewLiveTick) this.emaKl = (1.0 - this.alpha) * this.emaKl + this.alpha * dKl;
 
     // 5. KS Drift vs Discrete Uniform
     let empCdf = 0.0;
@@ -1608,8 +1632,8 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     for (let i = 0; i < N; i++) mean += this.buffer[i];
     mean /= N;
         let cusumShift = false;
-    for (let i = microStart; i < N; i++) {
-      this.cusumAcc = Math.max(0, this.cusumAcc + (this.buffer[i] - mean - 0.5));
+    if (isNewLiveTick) {
+      this.cusumAcc = Math.max(0, this.cusumAcc + (currDigit - mean - 0.5));
       if (this.cusumAcc > 18) {
         cusumShift = true;
         this.cusumAcc = 0;
@@ -1763,9 +1787,9 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const regimeGatesOk = sessionEdgePass && lorenzStableOk && entropyRuleOk && hurstRuleOk;
     const trendGateOn = !!input.navThresholds?.requireTickTrend;
     const ouTargetPct = input.navThresholds?.barrierPct;
-    const parityTargetPct = input.navRules?.parity ? input.navThresholds?.parityPct : undefined;
-    const multiHitRuleOn = !!input.navRules?.multiHit;
-    const pairRunRuleOn = !!input.navRules?.pairRun;
+    const parityTargetPct = (input.navRules?.parity || market === "evenodd") ? input.navThresholds?.parityPct : undefined;
+    const multiHitRuleOn = !!input.navRules?.multiHit && totalContracts >= 2;
+    const pairRunRuleOn = !!input.navRules?.pairRun && totalContracts >= 2;
     const freshRuleOn = !!input.navRules?.freshness;
     const streakRuleOn = !!input.navRules?.streak;
     const overUnder = this.computeOverUnder(
@@ -2007,7 +2031,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       if (overUnder.rec !== "HOLD") {
         marketAction = `${overUnder.rec} ${overUnder.barrier}`;
         marketRecProb = overUnder.prob;
-        const baseline = overUnder.rec === "OVER" ? overUnder.baselineOver : overUnder.baselineUnder;
+        const baseline = overUnder.rec === "OVER" ? (9 - overUnder.barrier) / 10 : overUnder.barrier / 10;
         marketEdge = overUnder.prob - baseline;
         marketScore = Math.max(0, marketEdge);
       }
