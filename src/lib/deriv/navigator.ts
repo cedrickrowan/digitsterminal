@@ -306,7 +306,7 @@ function buildNavRuleHits(
   hurstH: number,
   win: number[],
   duration: number,
-  pMarkov1Target: number,
+  pMarkovEntryTarget: number,
   contractProbs: { step: number; prob: number }[] = [],
   market: Market = "matches",
   lorenzWing: "LEFT" | "RIGHT" = "RIGHT",
@@ -345,19 +345,19 @@ function buildNavRuleHits(
   });
 
   // 2. Markov target probability at the configured entry-delay horizon.
-  const markovEntryStep = Math.max(1, Math.floor(Number(t.entryDelayTicks ?? 1)));
-  const pMarkov1Pct = pMarkov1Target * 100;
+  const markovEntryStep = Math.max(0, Math.floor(Number(t.entryDelayTicks ?? 1)));
+  const pMarkovEntryPct = pMarkovEntryTarget * 100;
   const m1Thr = t.triggerMarkovAbove ?? 18;
   hits.push({
     rule: "markov",
     label: NAV_RULE_LABELS.markov,
     enabled: on("markov"),
-    pass: isDiffers ? pMarkov1Pct <= m1Thr : pMarkov1Pct > m1Thr,
-    metric: pMarkov1Pct,
+    pass: isDiffers ? pMarkovEntryPct <= m1Thr : pMarkovEntryPct > m1Thr,
+    metric: pMarkovEntryPct,
     slopeDir: isDiffers ? "down" : "up",
     detail: isDiffers
-      ? `M^${markovEntryStep} P(${target})=${pMarkov1Pct.toFixed(0)}% ≤ ${m1Thr}% (differs)`
-      : `M^${markovEntryStep} P(${target})=${pMarkov1Pct.toFixed(0)}% > ${m1Thr}%`,
+      ? `M^${markovEntryStep} P(${target})=${pMarkovEntryPct.toFixed(0)}% ≤ ${m1Thr}% (differs)`
+      : `M^${markovEntryStep} P(${target})=${pMarkovEntryPct.toFixed(0)}% > ${m1Thr}%`,
   });
 
   // 3. Trailing streak of target digit (Matches: streak >= thr; Differs: no active streak of target)
@@ -2029,9 +2029,14 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const navRulesEnabled = !!input.navRules && Object.values(input.navRules).some(Boolean);
     
     const pMarkovDTarget = this.TSettle[currOffset + targetDigit];
-    const markovEntryStep = Math.max(1, entryDelay);
-    this.matPower10x10(this.T1, markovEntryStep, this.TEntry);
-    const pMarkovDelayTarget = this.TEntry[currOffset + targetDigit];
+    const markovEntryStep = Math.max(0, Math.floor(entryDelay));
+    let pMarkovDelayTarget: number;
+    if (markovEntryStep === 0) {
+      pMarkovDelayTarget = Number(currDigit === targetDigit);
+    } else {
+      this.matPower10x10(this.T1, markovEntryStep, this.TEntry);
+      pMarkovDelayTarget = this.TEntry[currOffset + targetDigit];
+    }
         // Evaluate exact settlement probabilities across Contracts 1..maxContracts
     const firstSettleTargetProb = this.TSettle[currOffset + targetDigit];
     const contractProbs: { step: number; prob: number }[] = [{ step: settleStep, prob: firstSettleTargetProb }];

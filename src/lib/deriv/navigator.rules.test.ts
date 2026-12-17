@@ -209,6 +209,18 @@ check(
     Math.abs(markovRule.metric! - markovTargetProbability(0, 2) * 100) < 1e-10 &&
     markovRule.detail.startsWith("M^2 "),
 );
+const zeroDelayMarkovMiss = run(0, allOff, { ...thr, entryDelayTicks: 0, maxContracts: 1 });
+const zeroDelayMarkovHit = run(7, allOff, { ...thr, entryDelayTicks: 0, maxContracts: 1 });
+const zeroDelayMissRule = zeroDelayMarkovMiss.navRuleHits.find((hit) => hit.rule === "markov");
+const zeroDelayHitRule = zeroDelayMarkovHit.navRuleHits.find((hit) => hit.rule === "markov");
+check(
+  "zero-delay Markov uses the current digit (M^0)",
+  !!zeroDelayMissRule &&
+    !!zeroDelayHitRule &&
+    zeroDelayMissRule.metric === 0 &&
+    zeroDelayHitRule.metric === 100 &&
+    zeroDelayMissRule.detail.startsWith("M^0 "),
+);
 
 const oneContractEngine = new DigitsEngine(25);
 const oneContractResult = oneContractEngine.evaluateSnapshot(digits, prices, {
