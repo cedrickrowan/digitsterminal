@@ -75,10 +75,12 @@ export class DerivClient {
   private reqId = 1;
   private pending = new Map<number, Listener>();
   private subId: string | null = null;
+  private tickSubscriptionGenerations = new Map<string, number>();
   private balSubId: string | null = null;
   private symbol = "R_100";
   private historyCount = 100;
   private generation = 0;
+  private historyRequestGenerations = new Map<number, number>();
   private pipSize = 2;
   private timeTimer: number | null = null;
   private pingTimer: number | null = null;
@@ -112,6 +114,14 @@ export class DerivClient {
   private setState(s: ConnState, detail?: string) {
     this.state = s;
     this.events.onStatus?.(s, this.reconnectAttempt, detail);
+  }
+
+  private rememberTickSubscription(id: string, generation: number) {
+    if (!this.tickSubscriptionGenerations.has(id) && this.tickSubscriptionGenerations.size >= 32) {
+      const oldest = this.tickSubscriptionGenerations.keys().next().value;
+      if (oldest !== undefined) this.tickSubscriptionGenerations.delete(oldest);
+    }
+    this.tickSubscriptionGenerations.set(id, generation);
   }
 
   connect() {
@@ -149,6 +159,8 @@ export class DerivClient {
     ws.onclose = () => {
       this.clearTimers();
       this.pending.clear();
+      this.historyRequestGenerations.clear();
+      this.tickSubscriptionGenerations.clear();
       this.subId = null;
       this.balSubId = null;
       this.streaming = false;
@@ -256,6 +268,7 @@ export class DerivClient {
     }
 
     if (msg.error) {
+      if (msg.req_id) this.historyRequestGenerations.delete(msg.req_id);
       // Consumed by a request callback (subscription fallback, proposal, …) →
       // never treated as a feed failure.
       if (!handled && !isPoll) this.events.onError?.(msg.error.message || "deriv error");
@@ -263,17 +276,31 @@ export class DerivClient {
     }
 
     if (msg.msg_type === "tick" && msg.tick) {
-      const sym = msg.tick.symbol ?? this.symbol;
+      const sym =
+        msg.tick.symbol ??
+        (typeof msg.tick.id === "string" ? msg.tick.id : this.symbol);
       // Late packet from a previously selected symbol → discard entirely.
       if (sym !== this.symbol) {
-        if (msg.tick.id) this.send({ forget: msg.tick.id });
+        if (msg.subscription?.id) this.send({ forget: msg.subscription.id });
         return;
+      }
+      const subscriptionId = msg.subscription?.id;
+      if (typeof subscriptionId === "string") {
+        const subscriptionGeneration = this.tickSubscriptionGenerations.get(subscriptionId);
+        if (
+          subscriptionGeneration !== undefined &&
+          subscriptionGeneration !== this.generation
+        ) {
+          this.send({ forget: subscriptionId });
+          return;
+        }
+        this.rememberTickSubscription(subscriptionId, this.generation);
+        this.subId = subscriptionId;
       }
       const quote: number = msg.tick.quote;
       const pip = msg.tick.pip_size ?? this.pipSize;
       this.pipSize = pip;
       const digit = lastDigit(quote, pip, sym);
-      this.subId = msg.tick.id ?? this.subId;
       const epoch = msg.tick.epoch ?? 0;
       if (epoch && epoch <= this.lastEpoch) return; // duplicate / out of order
       this.lastEpoch = Math.max(this.lastEpoch, epoch);
@@ -292,6 +319,12 @@ export class DerivClient {
     }
 
     if (msg.msg_type === "history" && msg.history) {
+      const requestGeneration = msg.req_id
+        ? this.historyRequestGenerations.get(msg.req_id)
+        : undefined;
+      if (msg.req_id) this.historyRequestGenerations.delete(msg.req_id);
+      const responseGeneration = requestGeneration ?? msg.passthrough?.gen;
+      if (responseGeneration !== this.generation) return;
       const sym = msg.echo_req?.ticks_history ?? this.symbol;
       if (sym !== this.symbol) return;
       const prices: number[] = msg.history.prices ?? [];
@@ -340,7 +373,6 @@ export class DerivClient {
   }
 
   subscribeTicks(symbol: string, count = 100) {
-    const symbolChanged = symbol !== this.symbol;
     this.symbol = symbol;
     this.historyCount = count;
     this.generation++;
@@ -357,17 +389,29 @@ export class DerivClient {
       this.send({ forget: this.subId });
       this.subId = null;
     }
-    void symbolChanged;
     this.send({ forget_all: "ticks" });
     if (!this.ws || this.ws.readyState !== 1) return;
 
     // 1) Seed history WITHOUT `subscribe` — always accepted by every region.
-    this.send({ ticks_history: symbol, end: "latest", count, style: "ticks", passthrough: { gen: this.generation } });
+    const gen = this.generation;
+    const historyReqId = this.send({
+      ticks_history: symbol,
+      end: "latest",
+      count,
+      style: "ticks",
+      passthrough: { gen },
+    });
+    if (historyReqId > 0) this.historyRequestGenerations.set(historyReqId, gen);
     // 2) Try the live stream. Rejections (region/app_id restrictions surface as
     //    "Symbol X is invalid") switch to polling and keep retrying quietly.
     this.streaming = false;
-    const gen = this.generation;
     this.send({ ticks: symbol, subscribe: 1 }, (msg) => {
+      const subscriptionId = msg?.subscription?.id;
+      if (typeof subscriptionId === "string") {
+        this.rememberTickSubscription(subscriptionId, gen);
+        if (this.generation === gen) this.subId = subscriptionId;
+        else this.send({ forget: subscriptionId });
+      }
       if (this.generation !== gen) return;
       if (msg?.error) {
         this.startPolling(symbol, gen);
@@ -384,6 +428,12 @@ export class DerivClient {
   private retryStream(symbol: string, gen: number) {
     if (this.generation !== gen || !this.ws || this.ws.readyState !== 1) return;
     this.send({ ticks: symbol, subscribe: 1 }, (msg) => {
+      const subscriptionId = msg?.subscription?.id;
+      if (typeof subscriptionId === "string") {
+        this.rememberTickSubscription(subscriptionId, gen);
+        if (this.generation === gen) this.subId = subscriptionId;
+        else this.send({ forget: subscriptionId });
+      }
       if (this.generation !== gen) return;
       if (msg?.error) {
         this.streamRetry = window.setTimeout(() => this.retryStream(symbol, gen), 30_000);
@@ -404,7 +454,13 @@ export class DerivClient {
     this.stopPolling();
     const poll = () => {
       if (this.symbol !== symbol || this.generation !== gen) return;
-      const id = this.send({ ticks_history: symbol, end: "latest", count: 5, style: "ticks", passthrough: { poll: true } });
+      const id = this.send({
+        ticks_history: symbol,
+        end: "latest",
+        count: 5,
+        style: "ticks",
+        passthrough: { poll: true, gen },
+      });
       if (id > 0) this.pollReqIds.add(id);
     };
     poll();

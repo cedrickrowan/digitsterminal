@@ -173,6 +173,113 @@ check(
     Math.abs(rDur5ZeroDelay.digits[0].multiHitProb - rDur1Jump4.digits[0].multiHitProb) < 1e-12,
 );
 
+const oneContractEngine = new DigitsEngine(25);
+const oneContractResult = oneContractEngine.evaluateSnapshot(digits, prices, {
+  price: prices[prices.length - 1],
+  pip: 2,
+  epoch: 0,
+  duration: 5,
+  symbol: "R_100",
+  rttMs: 100,
+  market: "matches",
+  barrier: 4,
+  predictDigit: 0,
+  navRules: { ...allOff, multiHit: true, pairRun: true },
+  navThresholds: { ...thr, entryDelayTicks: 1, botJumpTicks: 3, maxContracts: 1 },
+});
+if (!oneContractResult) throw new Error("single-contract test setup returned null");
+const oneContractMultiHit = oneContractResult.navRuleHits.find((h) => h.rule === "multiHit");
+const oneContractPairRun = oneContractResult.navRuleHits.find((h) => h.rule === "pairRun");
+check(
+  "one contract has no multi-hit or pair opportunities",
+  oneContractResult.digits[0].multiHitProb === 0 &&
+    oneContractResult.digits[0].pairProb === 0,
+);
+check(
+  "multi-hit and pair rules are non-blocking and reported N/A at one contract",
+  oneContractMultiHit?.pass === true &&
+    oneContractMultiHit.detail.includes("N/A") &&
+    oneContractPairRun?.pass === true &&
+    oneContractPairRun.detail.includes("N/A"),
+);
+
+const parityEngine = new DigitsEngine(25);
+const parityResult = parityEngine.evaluateSnapshot(digits, prices, {
+  price: prices[prices.length - 1],
+  pip: 2,
+  epoch: 0,
+  duration: 1,
+  symbol: "R_100",
+  rttMs: 100,
+  market: "evenodd",
+  barrier: 4,
+  predictDigit: 0,
+  navRules: allOff,
+  navThresholds: { ...thr, parityPct: 90, maxContracts: 1 },
+});
+check(
+  "Even/Odd applies the parity threshold without the parity-rule checkbox",
+  parityResult?.evenOdd?.holdReason.includes("req 90.0%") === true,
+);
+
+const recomputeEngine = new DigitsEngine(25);
+recomputeEngine.seed(digits);
+recomputeEngine.seedPrices(prices);
+const recomputeInput = {
+  price: prices[prices.length - 1] + 0.01,
+  pip: 2,
+  epoch: 1,
+  tickId: 26,
+  digit: 9,
+  duration: 3,
+  symbol: "R_100",
+  rttMs: 100,
+  market: "matches" as const,
+  barrier: 4,
+  predictDigit: 0,
+  navRules: allOff,
+  navThresholds: { ...thr, entryDelayTicks: 1, maxContracts: 5 },
+};
+const firstCompute = recomputeEngine.calculate(recomputeInput);
+const repeatedCompute = recomputeEngine.calculate({ ...recomputeInput, recomputeOnly: true });
+check(
+  "same-tick recompute does not advance KL EMA or CUSUM",
+  !!firstCompute &&
+    !!repeatedCompute &&
+    firstCompute.adaptiveKlThreshold === repeatedCompute.adaptiveKlThreshold &&
+    firstCompute.cusum === repeatedCompute.cusum &&
+    firstCompute.cusumShift === repeatedCompute.cusumShift,
+);
+
+const hurstDigits: number[] = [];
+let randomState = 17;
+for (let i = 0; i < 100; i++) {
+  randomState = (randomState * 48271) % 2147483647;
+  hurstDigits.push(randomState % 10);
+}
+const hurstEngine = new DigitsEngine(100);
+const hurstResult = hurstEngine.evaluateSnapshot(
+  hurstDigits,
+  hurstDigits.map((_, i) => 1000 + i * 0.01),
+  {
+    price: 1000.99,
+    pip: 2,
+    epoch: 0,
+    duration: 1,
+    symbol: "R_100",
+    rttMs: 100,
+    market: "matches",
+    barrier: 4,
+    predictDigit: 0,
+    navRules: allOff,
+    navThresholds: { ...thr, maxContracts: 1 },
+  },
+);
+check(
+  "bias-adjusted Hurst is centered near 0.5 for deterministic IID-like input",
+  hurstResult !== null && Math.abs(hurstResult.hurstH - 0.5) < 0.15,
+);
+
 if (failures > 0) {
   console.error(`${failures} check(s) FAILED`);
   process.exit(1);

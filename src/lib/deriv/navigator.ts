@@ -187,7 +187,7 @@ export interface EngineResult {
   marketEdge: number; // probability edge vs the random baseline (0..1)
   marketScore: number; // ranking score for the multi-market scanner
   marketRecProb: number; // horizon probability of the recommended side
-  marketMultiContractProb: number; // exact >=1 hit prob across C1..Max Contracts (Matches)
+  marketMultiContractProb: number; // estimated >=1 hit probability across the contract schedule
 
   // Network & Safety
   executionCutoffMs: number;
@@ -222,7 +222,7 @@ export const NAV_EXECUTION_CUTOFF_MS = 600;
 export const NAV_RULE_LABELS: Record<keyof NavRuleToggles, string> = {
   // 7 Legacy rules
   ensemble: "Ensemble% >",
-  markov: "Markov% >",
+  markov: "Markov entry% >",
   streak: "Streak ≥",
   prob: "Freq% <",
   sequence: "Follow-D% >",
@@ -344,7 +344,8 @@ function buildNavRuleHits(
         : `→${ens.topDigit} ${ensConfPct.toFixed(0)}% > ${t.triggerEnsembleAbove}%`,
   });
 
-  // 2. 1-step Markov transition P(target | currDigit)
+  // 2. Markov target probability at the configured entry-delay horizon.
+  const markovEntryStep = Math.max(1, Math.floor(Number(t.entryDelayTicks ?? 1)));
   const pMarkov1Pct = pMarkov1Target * 100;
   const m1Thr = t.triggerMarkovAbove ?? 18;
   hits.push({
@@ -355,8 +356,8 @@ function buildNavRuleHits(
     metric: pMarkov1Pct,
     slopeDir: isDiffers ? "down" : "up",
     detail: isDiffers
-      ? `P(${target}|${currDigit}) @t+${ensHorizon}=${pMarkov1Pct.toFixed(0)}% ≤ ${m1Thr}% (differs)`
-      : `P(${target}|${currDigit}) @t+${ensHorizon}=${pMarkov1Pct.toFixed(0)}% > ${m1Thr}%`,
+      ? `M^${markovEntryStep} P(${target})=${pMarkov1Pct.toFixed(0)}% ≤ ${m1Thr}% (differs)`
+      : `M^${markovEntryStep} P(${target})=${pMarkov1Pct.toFixed(0)}% > ${m1Thr}%`,
   });
 
   // 3. Trailing streak of target digit (Matches: streak >= thr; Differs: no active streak of target)
@@ -488,9 +489,11 @@ hits.push({
   pass: mHitSpan < 2 ? true : (isDiffers ? mHit <= mHitThr : mHit >= mHitThr),
   metric: mHit,
   slopeDir: isDiffers ? "down" : "up",
-  detail: isDiffers
-    ? `differs ≤ ${mHitThr}% (Live: ${mHit.toFixed(1)}%)`
-    : (mHitSpan < 2 ? `N/A (needs ≥ 2 contracts)` : `≥ ${mHitThr}% (Live: ${mHit.toFixed(1)}%)`),
+  detail: mHitSpan < 2
+    ? "N/A (needs ≥ 2 contracts)"
+    : isDiffers
+      ? `differs ≤ ${mHitThr}% (Live: ${mHit.toFixed(1)}%)`
+      : `≥ ${mHitThr}% (Live: ${mHit.toFixed(1)}%)`,
 });
 
   // 9. Adjacent pair inside horizon (Matches: >= thr; Differs: <= thr)
@@ -501,7 +504,9 @@ hits.push({
     pass: maxRuns < 2 ? true : (isDiffers ? tm.pairProb <= t.pairRunPct / 100 : tm.pairProb >= t.pairRunPct / 100),
     metric: tm.pairProb,
     slopeDir: isDiffers ? "down" : "up",
-    detail: isDiffers
+    detail: maxRuns < 2
+      ? "N/A (needs ≥ 2 contracts)"
+      : isDiffers
       ? `pair ${pctOf(tm.pairProb)} ≤ ${t.pairRunPct}% (differs)`
       : `pair ${pctOf(tm.pairProb)} ≥ ${t.pairRunPct}%`,
   });
@@ -734,27 +739,42 @@ hits.push({
 
 const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
 
-/** Anis-Lloyd expected R/S Hurst value for N purely random observations. */
 function logGamma(x: number): number {
-  const c = [76.18009172947146, -86.50532032941677, 24.01409824083091, -1.231739572450155, 0.1208650973866179e-2, -0.5395239384953e-5];
+  const coefficients = [
+    76.1800917294715,
+    -86.5053203294168,
+    24.0140982408309,
+    -1.23173957245016,
+    0.00120865097386618,
+    -0.5395239384953e-5,
+  ];
   let y = x;
   let t = x + 5.5;
   t -= (x + 0.5) * Math.log(t);
-  let s = 1.000000000190015;
-  for (const ci of c) { y++; s += ci / y; }
-  return -t + Math.log((2.5066282746310005 * s) / x);
+  let sum = 1.00000000019002;
+  for (const coefficient of coefficients) {
+    y++;
+    sum += coefficient / y;
+  }
+  return -t + Math.log((2.50662827463100 * sum) / x);
 }
+
 const hurstBaselineCache = new Map<number, number>();
-function expectedRandomHurst(N: number): number {
-  const cached = hurstBaselineCache.get(N);
+
+function expectedRandomHurst(n: number): number {
+  const cached = hurstBaselineCache.get(n);
   if (cached !== undefined) return cached;
+
   let sum = 0;
-  for (let i = 1; i < N; i++) sum += Math.sqrt((N - i) / i);
-  const g = N > 340 ? 1 / Math.sqrt((N * Math.PI) / 2) : Math.exp(logGamma((N - 1) / 2) - logGamma(N / 2)) / Math.sqrt(Math.PI);
-  const ers = ((N - 0.5) / N) * g * sum;
-  const h = Math.log(ers) / Math.log(N * 0.5);
-  hurstBaselineCache.set(N, h);
-  return h;
+  for (let i = 1; i < n; i++) sum += Math.sqrt((n - i) / i);
+  const gammaRatio =
+    n > 340
+      ? 1 / Math.sqrt((n * Math.PI) / 2)
+      : Math.exp(logGamma((n - 1) / 2) - logGamma(n / 2)) / Math.sqrt(Math.PI);
+  const expectedRs = ((n - 0.5) / n) * gammaRatio * sum;
+  const baseline = Math.log(expectedRs) / Math.log(n * 0.5);
+  hurstBaselineCache.set(n, baseline);
+  return baseline;
 }
 
 export class DigitsEngine {
@@ -815,6 +835,7 @@ export class DigitsEngine {
 
     // CUSUM / Page-Hinkley state
   private cusumAcc: number = 0;
+  private lastCusumShiftTickId = -1;
 
     // Lorenz Strange Attractor Phase-Space State (σ=10, ρ=28, β=8/3)
   private lorenzX: number = 0.1;
@@ -933,6 +954,7 @@ export class DigitsEngine {
     this.currRuleMetrics.clear();
     for (const [key, value] of other.currRuleMetrics) this.currRuleMetrics.set(key, value);
     this.lastSlopeTickId = other.lastSlopeTickId;
+    this.lastCusumShiftTickId = other.lastCusumShiftTickId;
     this.lorenzX = other.lorenzX;
     this.lorenzY = other.lorenzY;
     this.lorenzZ = other.lorenzZ;
@@ -951,6 +973,7 @@ export class DigitsEngine {
     this.cusumAcc = 0;
     this.renyi_entropy_q2 = 3.32;
     this.mrf_clique_potentials.fill(0.10);
+    this.lastCusumShiftTickId = -1;
     this.lorenzX = 0.1;
     this.lorenzY = 0.0;
     this.lorenzZ = 25.0;
@@ -1024,10 +1047,7 @@ export class DigitsEngine {
   const initialDelay = entryDelay >= 0 ? entryDelay : 1;
   const postContractRest = botJump >= 0 ? botJump : 0;
   const contractsSpan = Math.min(20, Math.max(1, Math.floor(maxContracts)));
-  // Single contract with Duration D > 1 evaluates across all D ticks inside the contract window;
-  // Multi-contract (contractsSpan > 1) evaluates across the exact contract settlement ticks.
-  const singleContractWindow = false; // Deriv grades only the final tick of each contract
-  const opportunitySpan = singleContractWindow ? D : contractsSpan;
+  const opportunitySpan = contractsSpan;
   if (opportunitySpan < requiredHits) return 0.0;
 
   const totalSteps = initialDelay + D + (contractsSpan - 1) * (postContractRest + D);
@@ -1045,15 +1065,10 @@ export class DigitsEngine {
       let isSettlement = false;
       const checkStep = step - initialDelay;
       if (checkStep > 0) {
-        if (singleContractWindow) {
-          isSettlement = checkStep <= D;
-        } else {
-          const cyclePeriod = D + postContractRest;
-          const stepWithinCycle = (checkStep - 1) % cyclePeriod + 1;
-          // Deriv evaluates outcome strictly on the final settlement tick of each contract
-          if (stepWithinCycle === D) {
-            isSettlement = true;
-          }
+        const cyclePeriod = D + postContractRest;
+        const stepWithinCycle = (checkStep - 1) % cyclePeriod + 1;
+        if (stepWithinCycle === D) {
+          isSettlement = true;
         }
       }
       for (let x = 0; x < 10; x++) {
@@ -1098,8 +1113,7 @@ export class DigitsEngine {
     const initialDelay = entryDelay >= 0 ? entryDelay : 1;
     const postContractRest = botJump >= 0 ? botJump : 0;
     const contractsSpan = Math.min(20, Math.max(1, Math.floor(maxContracts)));
-    const singleContractWindow = false; // Deriv grades only the final tick of each contract
-    const opportunitySpan = singleContractWindow ? D : contractsSpan;
+    const opportunitySpan = contractsSpan;
     if (opportunitySpan < runLength) return 0.0;
 
     const totalSteps = initialDelay + D + (contractsSpan - 1) * (postContractRest + D);
@@ -1117,14 +1131,10 @@ export class DigitsEngine {
       let isSettlement = false;
       const checkStep = step - initialDelay;
       if (checkStep > 0) {
-        if (singleContractWindow) {
-          isSettlement = checkStep <= D;
-        } else {
-          const cyclePeriod = D + postContractRest;
-          const stepWithinCycle = (checkStep - 1) % cyclePeriod + 1;
-          if (stepWithinCycle === D) {
-            isSettlement = true;
-          }
+        const cyclePeriod = D + postContractRest;
+        const stepWithinCycle = (checkStep - 1) % cyclePeriod + 1;
+        if (stepWithinCycle === D) {
+          isSettlement = true;
         }
       }
       for (let x = 0; x < 10; x++) {
@@ -1202,6 +1212,70 @@ export class DigitsEngine {
       nxt = tmp;
     }
     return Math.min(1, Math.max(0, won));
+  }
+
+  /** Estimate P(≥1 directional contract win) using a Markov chain of historical
+   *  contract outcomes sampled at the configured entry and settlement cadence. */
+  private computeDirectionalSetAtLeastOnce(
+    firstWinProbability: number,
+    direction: "RISE" | "FALL",
+    duration: number,
+    botJump: number,
+    entryDelay: number,
+    maxContracts: number,
+  ): number {
+    const contracts = Math.min(20, Math.max(1, Math.floor(maxContracts)));
+    if (contracts === 1) return clamp(firstWinProbability, 0, 1);
+
+    const delay = Math.max(0, Math.floor(entryDelay));
+    const durationTicks = Math.max(1, Math.floor(duration));
+    const rest = Math.max(0, Math.floor(botJump));
+    const stride = durationTicks + rest;
+    const finalOffset = delay + durationTicks + (contracts - 1) * stride;
+    const available = Math.min(this.priceCount, this.bufferSize, 2000);
+    const start = this.priceCount - available;
+    const transitions = [[1, 1], [1, 1]];
+    const lastStart = available - finalOffset;
+
+    for (let base = 0; base <= lastStart; base++) {
+      let previous: number | null = null;
+      for (let c = 0; c < contracts; c++) {
+        const entryIndex = base + delay + c * stride;
+        const settleIndex = entryIndex + durationTicks;
+        const entryPrice = this.prices[(start + entryIndex) % 2000];
+        const settlePrice = this.prices[(start + settleIndex) % 2000];
+        const won = direction === "RISE"
+          ? settlePrice > entryPrice
+          : settlePrice < entryPrice;
+        const outcome = won ? 1 : 0;
+        if (previous !== null) transitions[previous][outcome]++;
+        previous = outcome;
+      }
+    }
+
+    for (let previous = 0; previous < 2; previous++) {
+      const total = transitions[previous][0] + transitions[previous][1];
+      transitions[previous][0] /= total;
+      transitions[previous][1] /= total;
+    }
+
+    let states = [
+      [1 - clamp(firstWinProbability, 0, 1), 0],
+      [0, clamp(firstWinProbability, 0, 1)],
+    ];
+    for (let contract = 1; contract < contracts; contract++) {
+      const next = [[0, 0], [0, 0]];
+      for (let previous = 0; previous < 2; previous++) {
+        for (let alreadyWon = 0; alreadyWon < 2; alreadyWon++) {
+          for (let outcome = 0; outcome < 2; outcome++) {
+            const hit = alreadyWon || outcome;
+            next[outcome][hit] += states[previous][alreadyWon] * transitions[previous][outcome];
+          }
+        }
+      }
+      states = next;
+    }
+    return clamp(states[0][1] + states[1][1], 0, 1);
   }
 
   /** Exact DP probability of >= requiredHits winning settlements across C1..Max Contracts
@@ -1590,7 +1664,9 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       const p = (this.freqMicro[i] + 1e-5) / microCount;
       dKl += p * Math.log2(p / 0.1);
     }
-    if (isNewLiveTick) this.emaKl = (1.0 - this.alpha) * this.emaKl + this.alpha * dKl;
+    if (isNewLiveTick) {
+      this.emaKl = (1.0 - this.alpha) * this.emaKl + this.alpha * dKl;
+    }
 
     // 5. KS Drift vs Discrete Uniform
     let empCdf = 0.0;
@@ -1631,14 +1707,16 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     let mean = 0;
     for (let i = 0; i < N; i++) mean += this.buffer[i];
     mean /= N;
-        let cusumShift = false;
+    let cusumShift = tickIdNow >= 0 && this.lastCusumShiftTickId === tickIdNow;
     if (isNewLiveTick) {
       this.cusumAcc = Math.max(0, this.cusumAcc + (currDigit - mean - 0.5));
+      cusumShift = false;
       if (this.cusumAcc > 18) {
         cusumShift = true;
         this.cusumAcc = 0;
         this.emaKl = 0.2;
       }
+      this.lastCusumShiftTickId = cusumShift ? tickIdNow : -1;
     }
 
     // 6d. Lorenz Attractor Phase-Space Integration (RK2 midpoint step, σ=10, ρ=28, β=8/3)
@@ -1787,11 +1865,13 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const regimeGatesOk = sessionEdgePass && lorenzStableOk && entropyRuleOk && hurstRuleOk;
     const trendGateOn = !!input.navThresholds?.requireTickTrend;
     const ouTargetPct = input.navThresholds?.barrierPct;
-    const parityTargetPct = (input.navRules?.parity || market === "evenodd") ? input.navThresholds?.parityPct : undefined;
+    const parityTargetPct =
+      input.navRules?.parity || market === "evenodd" ? input.navThresholds?.parityPct : undefined;
     const multiHitRuleOn = !!input.navRules?.multiHit && totalContracts >= 2;
     const pairRunRuleOn = !!input.navRules?.pairRun && totalContracts >= 2;
     const freshRuleOn = !!input.navRules?.freshness;
     const streakRuleOn = !!input.navRules?.streak;
+    const overUnderParityTargetPct = input.navRules?.parity ? input.navThresholds?.parityPct : undefined;
     const overUnder = this.computeOverUnder(
       currDigit,
       currOffset,
@@ -1801,7 +1881,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       regimeGatesOk,
       zRun,
       ouTargetPct,
-      parityTargetPct,
+      overUnderParityTargetPct,
       trendGateOn,
       settleStep,
       botJump,
@@ -2031,7 +2111,10 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       if (overUnder.rec !== "HOLD") {
         marketAction = `${overUnder.rec} ${overUnder.barrier}`;
         marketRecProb = overUnder.prob;
-        const baseline = overUnder.rec === "OVER" ? (9 - overUnder.barrier) / 10 : overUnder.barrier / 10;
+        const baseline =
+          overUnder.rec === "OVER"
+            ? (9 - overUnder.barrier) / 10
+            : overUnder.barrier / 10;
         marketEdge = overUnder.prob - baseline;
         marketScore = Math.max(0, marketEdge);
       }
@@ -2065,18 +2148,18 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       marketEdge = trueLandingProb - 0.10; // Edge over the 10% uniform random floor
       marketScore = Math.max(0, marketEdge);
     }
-    const ouFairSingle =
-      overUnder?.rec === "UNDER"
-        ? clamp(barrier / 10, 0, 1)
-        : clamp((9 - barrier) / 10, 0, 1);
-    let marketMultiContractProb =
-      market === "overunder" && overUnder && overUnder.rec !== "HOLD"
-        ? ouFairSingle
-        : market === "risefall"
-          ? 0.5
-          : marketRecProb;
+    let marketMultiContractProb = marketRecProb;
     if (market === "matches") {
       marketMultiContractProb = digitMetrics[targetDigit].atLeastOneHitProb;
+    } else if (market === "risefall" && riseFall && riseFall.rec !== "HOLD") {
+      marketMultiContractProb = this.computeDirectionalSetAtLeastOnce(
+        marketRecProb,
+        riseFall.rec,
+        D,
+        botJump,
+        entryDelay,
+        totalContracts,
+      );
     } else if (totalContracts > 1) {
       if (market === "differs") {
         marketMultiContractProb = this.computeSetAtLeastOnce(
@@ -2098,7 +2181,15 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
           totalContracts,
         );
       } else if (market === "overunder" && overUnder && overUnder.rec !== "HOLD") {
-        marketMultiContractProb = 1 - Math.pow(1 - ouFairSingle, totalContracts);
+        const isOver = overUnder.rec === "OVER";
+        marketMultiContractProb = this.computeSetAtLeastOnce(
+          currDigit,
+          (y) => (isOver ? y > overUnder.barrier : y < overUnder.barrier),
+          D,
+          botJump,
+          entryDelay,
+          totalContracts,
+        );
       } else {
         marketMultiContractProb = 1 - Math.pow(0.5, totalContracts);
       }

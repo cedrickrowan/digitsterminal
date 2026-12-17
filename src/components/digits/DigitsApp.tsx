@@ -63,6 +63,8 @@ const MAX_BUFFER = 2000;
 
 export default function DigitsApp() {
   const [cfg, setCfg] = useState<AppConfig>(() => loadConfig());
+  const selectedSymbolRef = useRef(cfg.symbol);
+  const subscriptionKeyRef = useRef<string | null>(null);
   const [connected, setConnected] = useState(false);
   const [connState, setConnState] = useState<ConnState>("connecting");
   const [connDetail, setConnDetail] = useState("");
@@ -389,9 +391,14 @@ export default function DigitsApp() {
           alertTickIdRef.current = nav?.tickId ?? 0;
           navWasReadyRef.current = true;
           const isAlertAudioMarket = currentCfg.market === "matches" || currentCfg.market === "differs";
-          const sinceTickMs = lastArrivalRef.current ? performance.now() - lastArrivalRef.current : 0;
-          const buyWindowMs = cadenceOf(currentCfg.symbol, gapsRef.current?.median() ?? 0) - sinceTickMs - currentCfg.latencyOffsetMs;
-          if (armedRef.current && feedSafe && isAlertAudioMarket && buyWindowMs > 0) {
+          const sinceTickMs = lastArrivalRef.current
+            ? performance.now() - lastArrivalRef.current
+            : Number.POSITIVE_INFINITY;
+          const buyWindowMs =
+            cadenceOf(currentCfg.symbol, gapsRef.current?.median() ?? 0) -
+            sinceTickMs -
+            currentCfg.latencyOffsetMs;
+          if (!wasReady && armedRef.current && feedSafe && isAlertAudioMarket && buyWindowMs > 0) {
             cancelLeadUpFire();
             beep();
             setFlash(true);
@@ -498,9 +505,8 @@ export default function DigitsApp() {
     };
   }, [cancelLeadUpFire, scheduleLeadUpFire]);
 
-  // Notify the worker when the user changes lookback: the analysis ring AND
-  // the navigator buffer both resize, and the navigator is re-seeded from the
-  // main-thread ring so it doesn't wait for 100 fresh live ticks.
+  // Notify the worker when the user changes lookback: both analysis buffers
+  // resize and the navigator is re-seeded from the main-thread ring.
   useEffect(() => {
     const targetLookback = Math.min(MAX_BUFFER, Math.max(2, Math.round(cfg.lookback || 100)));
     workerRef.current?.postMessage({ type: "lookback", lookback: targetLookback });
@@ -514,10 +520,7 @@ export default function DigitsApp() {
         size: targetLookback,
       });
     }
-    if (connected && clientRef.current && bufRef.current!.length < targetLookback) {
-      clientRef.current.subscribeTicks(cfg.symbol, targetLookback);
-    }
-  }, [cfg.lookback, cfg.symbol, connected]);
+  }, [cfg.lookback, connected]);
 
     useEffect(() => {
     workerRef.current?.postMessage({
@@ -558,7 +561,11 @@ export default function DigitsApp() {
     if (pendingSimRef.current.length > 0) {
       const voidIds = new Set(pendingSimRef.current.map((p) => p.id));
       setSignals((prev) =>
-        prev.map((s) => (voidIds.has(s.id) ? { ...s, entryPrice: undefined, reason: `${s.reason} · voided (reset)` } : s)),
+        prev.map((s) =>
+          voidIds.has(s.id)
+            ? { ...s, entryPrice: undefined, reason: `${s.reason} · voided (reset)` }
+            : s,
+        ),
       );
     }
     pendingSimRef.current = [];
@@ -669,7 +676,8 @@ export default function DigitsApp() {
         setConnState(state);
         setConnDetail(detail ? `${detail}` : attempt > 0 ? `attempt ${attempt}` : "");
       },
-     onHistory: (digits, last, sym, _generation, historyPrices) => {
+     onHistory: (digits, last, sym, generation, historyPrices) => {
+        if (generation !== clientRef.current?.getGeneration()) return;
         // Isolation guard: ignore history for any symbol that is no longer selected.
         if (sym !== cfgRef.current.symbol) return;
         // Keep aligned valid digit/price pairs, including digit 0.
@@ -745,7 +753,10 @@ export default function DigitsApp() {
           });
           // hard resubscribe so the server sends fresh state instead of us
           // replaying whatever the socket buffered.
-          clientRef.current?.subscribeTicks(cfgRef.current.symbol, Math.min(MAX_BUFFER, Math.max(2, Math.round(cfgRef.current.lookback || 100)))
+          clientRef.current?.subscribeTicks(
+            cfgRef.current.symbol,
+            Math.min(MAX_BUFFER, Math.max(2, Math.round(cfgRef.current.lookback || 100))),
+          );
           return;
         }
         // Cadence-aware: 1s indices ≈1000ms, plain indices ≈2000ms.
@@ -827,7 +838,12 @@ export default function DigitsApp() {
       },
     });
     clientRef.current = client;
-    client.subscribeTicks(cfgRef.current.symbol, Math.min(MAX_BUFFER, Math.max(2, Math.round(cfgRef.current.lookback || 100))));
+    const initialLookback = Math.min(
+      MAX_BUFFER,
+      Math.max(2, Math.round(cfgRef.current.lookback || 100)),
+    );
+    client.subscribeTicks(cfgRef.current.symbol, initialLookback);
+    subscriptionKeyRef.current = `${cfgRef.current.symbol}:${initialLookback}`;
     client.connect();
     if (token) client.setToken(token);
     }, [cancelLeadUpFire, pushSignal, resolveSims, scheduleRender, token]);
@@ -859,13 +875,24 @@ export default function DigitsApp() {
     return () => document.removeEventListener("visibilitychange", onVis);
   }, [cancelLeadUpFire, handleConnect]);
 
-  // Symbol switch: wipe every statistic so the new volatility is analysed
-  // from a completely fresh state (no cross-instrument contamination).
+  // Symbol changes reset analysis; symbol/lookback changes replace the tick
+  // subscription once, including while the socket is reconnecting.
   useEffect(() => {
-  if (!connected || !clientRef.current) return;
-  resetAnalysis();
-  clientRef.current.subscribeTicks(cfg.symbol, Math.min(MAX_BUFFER, Math.max(2, Math.round(cfgRef.current.lookback || 100)))
-}, [cfg.symbol, connected, resetAnalysis]);
+    const symbolChanged = selectedSymbolRef.current !== cfg.symbol;
+    selectedSymbolRef.current = cfg.symbol;
+    if (symbolChanged) resetAnalysis();
+
+    const client = clientRef.current;
+    if (!client) return;
+    const targetLookback = Math.min(
+      MAX_BUFFER,
+      Math.max(2, Math.round(cfg.lookback || 100)),
+    );
+    const key = `${cfg.symbol}:${targetLookback}`;
+    if (subscriptionKeyRef.current === key) return;
+    subscriptionKeyRef.current = key;
+    client.subscribeTicks(cfg.symbol, targetLookback);
+  }, [cfg.symbol, cfg.lookback, resetAnalysis]);
 
   const tickKey = totalTicksRef.current;
   // Snapshot the circular byte buffer once per throttled render pass.
