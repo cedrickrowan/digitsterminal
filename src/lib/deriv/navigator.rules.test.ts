@@ -120,6 +120,30 @@ function markovTargetProbability(target: number, horizon: number): number {
   return state[target];
 }
 
+function markovParityProbability(digits: number[], horizon: number): number {
+  const transitions = Array.from({ length: 10 }, () => new Array<number>(10).fill(1));
+  for (let i = 0; i < digits.length - 1; i++) {
+    transitions[digits[i]][digits[i + 1]]++;
+  }
+  for (const row of transitions) {
+    const total = row.reduce((sum, probability) => sum + probability, 0);
+    for (let i = 0; i < row.length; i++) row[i] /= total;
+  }
+
+  let state = new Array<number>(10).fill(0);
+  state[digits[digits.length - 1]] = 1;
+  for (let step = 0; step < horizon; step++) {
+    const next = new Array<number>(10).fill(0);
+    for (let from = 0; from < 10; from++) {
+      for (let to = 0; to < 10; to++) {
+        next[to] += state[from] * transitions[from][to];
+      }
+    }
+    state = next;
+  }
+  return state.reduce((sum, probability, digit) => sum + (digit % 2 === 0 ? probability : 0), 0);
+}
+
 console.log("Digits Navigator trigger rules");
 const base = run(0, allOff);
 if (!base) {
@@ -132,6 +156,72 @@ console.log(`  measured P(≥2 hits of digit 0 in D=${D}) = ${(p0 * 100).toFixed
 check("all twenty rule lines are reported", base.navRuleHits.length === 20 && base.navRuleHits.every((h) => !!h.label));
 check("no rules enabled → HOLD / NO SIGNAL (no hidden floor)", base.navRulesEnabled === false && base.alertDecision === "HOLD / NO SIGNAL");
 check("target digit is the user's selection (0)", base.navTargetDigit === 0 && base.navTargetFresh === true);
+
+const matchesDefaultMarketEngine = new DigitsEngine(25);
+const matchesDefaultMarket = matchesDefaultMarketEngine.evaluateSnapshot(digits, prices, {
+  price: prices[prices.length - 1],
+  pip: 2,
+  epoch: 1,
+  duration: D,
+  symbol: "R_100",
+  rttMs: 100,
+  barrier: 4,
+  predictDigit: 0,
+  navRules: { ...allOff, multiHit: true },
+  navThresholds: { ...thr, multiHitPct: Math.max(0, Math.floor(p0 * 100)) },
+});
+check(
+  "omitted market uses Matches rules and returns READY when selected rules pass",
+  matchesDefaultMarket?.market === "matches" &&
+    matchesDefaultMarket.navTargetDigit === 0 &&
+    matchesDefaultMarket.alertDecision === "READY / MANUAL ALERT",
+);
+
+const differsDigits = Array.from({ length: 25 }, (_, i) => (i % 9) + 1);
+const differsPrices = differsDigits.map((_, i) => 1000 + i * 0.01);
+const differsInput = {
+  price: differsPrices[differsPrices.length - 1],
+  pip: 2,
+  epoch: 1,
+  duration: 1,
+  symbol: "R_100",
+  rttMs: 100,
+  market: "differs" as const,
+  barrier: 4,
+  predictDigit: 0,
+  navThresholds: { ...thr, entryDelayTicks: 1, botJumpTicks: 3, maxContracts: 1 },
+};
+const differsNoRulesEngine = new DigitsEngine(25);
+const differsNoRules = differsNoRulesEngine.evaluateSnapshot(differsDigits, differsPrices, {
+  ...differsInput,
+  navRules: allOff,
+});
+check(
+  "Differs with no enabled trigger rules returns HOLD / NO SIGNAL",
+  differsNoRules?.navRulesEnabled === false && differsNoRules.alertDecision === "HOLD / NO SIGNAL",
+);
+const differsPassingRuleEngine = new DigitsEngine(25);
+const differsPassingRule = differsPassingRuleEngine.evaluateSnapshot(differsDigits, differsPrices, {
+  ...differsInput,
+  navRules: { ...allOff, landing: true },
+  navThresholds: { ...differsInput.navThresholds, differsProbabilityCeilingPct: 100 },
+});
+check(
+  "Differs can become READY when its built-in gates and enabled rule pass",
+  differsPassingRule?.navRuleHits.some((hit) => hit.rule === "landing" && hit.pass) === true &&
+    differsPassingRule.alertDecision === "READY / MANUAL ALERT",
+);
+const differsFailingRuleEngine = new DigitsEngine(25);
+const differsFailingRule = differsFailingRuleEngine.evaluateSnapshot(differsDigits, differsPrices, {
+  ...differsInput,
+  navRules: { ...allOff, markov: true },
+  navThresholds: { ...differsInput.navThresholds, triggerMarkovAbove: 0 },
+});
+check(
+  "a failing enabled Differs rule blocks otherwise eligible signal",
+  differsFailingRule?.navRuleHits.some((hit) => hit.rule === "markov" && !hit.pass) === true &&
+    differsFailingRule.alertDecision === "HOLD / RULES NOT MET",
+);
 
 // Configurable multi-hit threshold: >= semantics, flips READY exactly at the set %.
 const rMultiOn = run(0, { ...allOff, multiHit: true }, { ...thr, multiHitPct: Math.max(0, Math.floor(p0 * 100)) });
@@ -362,6 +452,61 @@ const parityResult = parityEngine.evaluateSnapshot(digits, prices, {
 check(
   "Even/Odd applies the parity threshold without the parity-rule checkbox",
   parityResult?.evenOdd?.holdReason.includes("req 90.0%") === true,
+);
+
+const parityRuleMetrics = (market: "matches" | "differs", target: number) => {
+  const engine = new DigitsEngine(25);
+  return engine.evaluateSnapshot(digits, prices, {
+    price: prices[prices.length - 1],
+    pip: 2,
+    epoch: 0,
+    duration: 1,
+    symbol: "R_100",
+    rttMs: 100,
+    market,
+    barrier: 4,
+    predictDigit: target,
+    navRules: { ...allOff, parity: true },
+    navThresholds: { ...thr, entryDelayTicks: 1, maxContracts: 1 },
+  });
+};
+const matchesEvenParity = parityRuleMetrics("matches", 0);
+const differsEvenParity = parityRuleMetrics("differs", 0);
+const matchesOddParity = parityRuleMetrics("matches", 1);
+const differsOddParity = parityRuleMetrics("differs", 1);
+check(
+  "Matches parity confluence scores the selected digit's parity",
+  matchesEvenParity?.navRuleHits.find((hit) => hit.rule === "parity")?.metric === matchesEvenParity?.evenOdd?.pEven &&
+    matchesOddParity?.navRuleHits.find((hit) => hit.rule === "parity")?.metric === matchesOddParity?.evenOdd?.pOdd,
+);
+check(
+  "Differs parity confluence scores the parity opposite its selected digit",
+  differsEvenParity?.navRuleHits.find((hit) => hit.rule === "parity")?.metric === differsEvenParity?.evenOdd?.pOdd &&
+    differsOddParity?.navRuleHits.find((hit) => hit.rule === "parity")?.metric === differsOddParity?.evenOdd?.pEven,
+);
+
+const parityBiasedDigits = Array.from({ length: 200 }, (_, i) => (i % 2 === 0 ? 2 : 4));
+const parityBiasedPrices = parityBiasedDigits.map((_, i) => 1000 + i * 0.01);
+const parityBiasedEngine = new DigitsEngine(200);
+const parityBiasedResult = parityBiasedEngine.evaluateSnapshot(parityBiasedDigits, parityBiasedPrices, {
+  price: parityBiasedPrices[parityBiasedPrices.length - 1],
+  pip: 2,
+  epoch: 0,
+  duration: 1,
+  symbol: "R_100",
+  rttMs: 100,
+  market: "evenodd",
+  barrier: 4,
+  predictDigit: 2,
+  navRules: allOff,
+  navThresholds: { ...thr, entryDelayTicks: 0, maxContracts: 1 },
+});
+const expectedParity = markovParityProbability(parityBiasedDigits, 1);
+check(
+  "Even/Odd probability preserves exact matrix values above 95% without display clamping",
+  !!parityBiasedResult?.evenOdd &&
+    expectedParity > 0.95 &&
+    Math.abs(parityBiasedResult.evenOdd.pEven - expectedParity) < 1e-12,
 );
 
 const recomputeEngine = new DigitsEngine(25);

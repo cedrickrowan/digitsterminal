@@ -34,7 +34,7 @@ const NAV_RULE_META: {
   { key: "cold", label: "Cold P% <", thr: "triggerColdProbBelow", suffix: "%" },
   { key: "deviation", label: "|Δ from 10%| >", thr: "triggerDeviationPct", suffix: "%" },
 
-  // Navigator 11 rules
+  // Navigator 13 rules
   { key: "multiHit", label: "Multi-hit ≥2 contracts", thr: "multiHitPct", suffix: "%" },
   { key: "pairRun", label: "Contract pair/run", thr: "pairRunPct", suffix: "%" },
   { key: "landing", label: "C1 landing", thr: "landingPct", suffix: "%" },

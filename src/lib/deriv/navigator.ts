@@ -52,7 +52,7 @@ export interface EngineTickInput {
   /** User-selected prediction digit (Matches target) — alerts target this
    *  digit instead of an autonomous engine top-pick. */
   predictDigit?: number;
-  /** Navigator trigger rule toggles (strict AND for Matches alerts). */
+  /** Navigator trigger rule toggles (strict AND for Matches and Differs alerts). */
   navRules?: NavRuleToggles;
   /** Navigator trigger rule percent thresholds. */
   navThresholds?: NavThresholds;
@@ -230,7 +230,7 @@ export const NAV_RULE_LABELS: Record<keyof NavRuleToggles, string> = {
   cold: "Cold P% <",
   deviation: "|Δ from 10%| >",
 
-  // 11 Navigator rules
+  // 13 Navigator rules
   multiHit: "Multi-hit ≥2 contracts",
   pairRun: "Contract pair/run",
   landing: "C1 landing",
@@ -257,7 +257,7 @@ export const NAV_THRESHOLDS_DEFAULT: NavThresholds = {
   triggerColdProbBelow: 10,
   triggerDeviationPct: 4,
 
-  // 11 Navigator thresholds
+  // 13 Navigator thresholds
   multiHitPct: 7,
   pairRunPct: 3,
   landingPct: 12,
@@ -2112,8 +2112,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       
     const matchesReady =
       navRulesEnabled &&
-      input.market === "matches" &&
-      targetDigit === input.predictDigit &&
+      market === "matches" &&
       navRuleHits.every((h) => !h.enabled || h.pass);
 
     // Consolidated market view state managers
@@ -2290,9 +2289,12 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
         differsStrictlyFalling;
       const combinedDiffersReady =
         differsMathReady &&
-        (selectedCount === 0 || (allSelectedPass && allRulesIncreasing)) &&
+        selectedCount > 0 &&
+        allSelectedPass &&
+        allRulesIncreasing &&
         sessionEdgePass;
-      if (combinedDiffersReady) alertDecision = "READY / MANUAL ALERT";
+      if (selectedCount === 0) alertDecision = "HOLD / NO SIGNAL";
+      else if (combinedDiffersReady) alertDecision = "READY / MANUAL ALERT";
       else alertDecision = "HOLD / RULES NOT MET";
         } else if (market === "overunder" || market === "evenodd" || market === "risefall") {
       const selectedRulesPass = selectedCount === 0 || (allSelectedPass && allRulesIncreasing);
@@ -2849,7 +2851,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const momentumOdd = (1.0 - microEvenFrac) - baselineOdd;
 
     // Pure M^(entryDelay + D) matrix parity probability
-    const pEven = clamp(rawEven, 0.05, 0.95);
+    const pEven = clamp(rawEven, 0, 1);
     const pOdd = 1.0 - pEven;
 
        // Multi-Contract Stride Check + Exact DP Multi-Hit (>=2) & Pair/Run Across C1..Max Contracts

@@ -307,7 +307,8 @@ function NavigatorPanelImpl({ result, alertElapsedMs, waiting, filled, size, mar
               {/* Navigator trigger rules — strict AND over the selected digit */}
               <div className="mb-2 rounded border border-border px-2 py-1.5">
                 <div className="mb-1 text-[9px] uppercase tracking-widest text-muted-foreground">
-                  Trigger rules · strict AND{result.navRulesEnabled ? "" : " · none on → default floor"}
+                  Trigger rules · {market === "matches" || market === "differs" ? "strict AND" : "status"}
+                  {(!result.navRulesEnabled && (market === "matches" || market === "differs")) ? " · none on → no signal" : ""}
                 </div>
                 <div className="grid grid-cols-1 gap-0.5">
                   {result.navRuleHits.map((h) => (

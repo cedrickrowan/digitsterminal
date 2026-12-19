@@ -12,7 +12,7 @@ export interface RuleToggles {
   ensemble: boolean;
 }
 
-/** Unified trigger rules (Matches) — strict AND when enabled (all 18 rules). */
+/** Unified trigger rules for Matches and Differs — strict AND when enabled (all 20 rules). */
 export interface NavRuleToggles {
   // 7 Legacy rules
   ensemble: boolean;
@@ -23,7 +23,7 @@ export interface NavRuleToggles {
   cold: boolean;
   deviation: boolean;
 
-  // 11 Navigator rules
+  // 13 Navigator rules
   multiHit: boolean;
   pairRun: boolean;
   landing: boolean;
@@ -51,7 +51,7 @@ export interface NavThresholds {
   triggerColdProbBelow: number;
   triggerDeviationPct: number;
 
-  // 11 Navigator thresholds
+  // 13 Navigator thresholds
   multiHitPct: number;
   pairRunPct: number;
   landingPct: number;
