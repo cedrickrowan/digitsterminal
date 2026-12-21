@@ -246,15 +246,6 @@ const MARKETS: { key: Market; label: string }[] = [
             onKeyDown={(e) => { if (e.key === "Enter") commitDuration(durationDraft); }}
           />
         </label>
-        <label className="flex flex-col gap-1">
-          <span className="text-muted-foreground">Exec lag (ms)</span>
-          <input
-            type="number" min={0} step={50}
-            className="rounded border border-input bg-background px-2 py-1.5 font-mono"
-            value={cfg.latencyOffsetMs}
-            onChange={(e) => onChange({ latencyOffsetMs: Number(e.target.value) })}
-          />
-        </label>
          <label className="flex flex-col gap-1">
           <span className="text-muted-foreground">Exec lag (ms)</span>
           <input
@@ -267,7 +258,6 @@ const MARKETS: { key: Market; label: string }[] = [
           />
         </label>
       </div>
-
       <div className="border-t border-border pt-2">
         <div className="mb-1 text-[10px] uppercase tracking-widest text-cyan">Execution safety guard</div>
         <div className="grid grid-cols-2 gap-2">
