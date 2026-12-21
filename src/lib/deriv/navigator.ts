@@ -1412,7 +1412,7 @@ export class DigitsEngine {
     if (market === "risefall") {
       const avail = Math.min(this.deltaCount, this.bufferSize, 2000);
       const nPairs = avail - k;
-      if (nPairs < 20) return 0;
+      if (nPairs < 6) return 0;
       const startIdx = this.deltaCount - avail;
       this.pairCounts.fill(0);
       this.margX.fill(0);
@@ -1448,7 +1448,7 @@ export class DigitsEngine {
 
     const N = Math.min(this.count, this.bufferSize);
     const nPairs = N - k;
-    if (nPairs < 20) return 0;
+    if (nPairs < 6) return 0; 
     this.pairCounts.fill(0);
     this.margX.fill(0);
     this.margY.fill(0);
@@ -1693,7 +1693,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const activeMarket = input.market ?? "matches";
     const activeBarrier = clamp(Math.round(input.barrier ?? 4), 0, 9);
     const contractCountForAmi = Math.min(20, Math.max(1, Math.floor(input.navThresholds?.maxContracts ?? 5)));
-    const maxAllowedLag = Math.max(1, N - 20);
+    const maxAllowedLag = Math.max(1, N - 6);
     const amiLags: number[] = [];
     for (let c = 0; c < contractCountForAmi; c++) {
       const k = settleStep + c * (botJump + D);
@@ -1828,9 +1828,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       });
     }
 
-    // If no fresh digits are found for Matches, flag HOLD rather than returning null
-    const noFreshMatches = freshPool.length === 0 && (input.market ?? "matches") === "matches";
-    // Rank candidates STRICTLY by exact multi-appearance probability
+   // Rank candidates STRICTLY by exact multi-appearance probability
     const eligiblePool = freshPool.slice();
     eligiblePool.sort((a, b) =>
       (digitMetrics[b].multiHitProb - digitMetrics[a].multiHitProb) ||
