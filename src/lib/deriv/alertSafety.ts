@@ -48,14 +48,25 @@ export function alertDecisionSignature(
       }
     : null;
 
+   const sortedRuleEntries = rules
+    ? Object.keys(rules)
+        .sort()
+        .map((k) => [k, rules[k as keyof NavRuleToggles]])
+    : null;
+  const sortedThrEntries = normalizedThresholds
+    ? Object.keys(normalizedThresholds)
+        .sort()
+        .map((k) => [k, normalizedThresholds[k as keyof NavThresholds]])
+    : null;
+
   return JSON.stringify([
     config.symbol,
     config.market,
     config.duration,
     config.predictDigit,
     config.barrier,
-    rules ? Object.values(rules) : null,
-    normalizedThresholds ? Object.values(normalizedThresholds) : null,
+    sortedRuleEntries,
+    sortedThrEntries,
   ]);
 }
 
