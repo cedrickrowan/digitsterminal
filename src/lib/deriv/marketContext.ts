@@ -24,10 +24,12 @@ function ema(series: number[], period: number): number {
 
 export function priceEma(prices: number[]): PriceEmaResult {
   if (prices.length < 2) return { ema5: prices[0] ?? 0, ema20: prices[0] ?? 0, direction: "FLAT" };
-  const tail20 = prices.slice(-20);
-  const tail5 = prices.slice(-5);
-  const e5 = ema(tail5, 5);
-  const e20 = ema(tail20, 20);
+  const slowPeriod = Math.max(4, Math.round(prices.length * 0.25));
+  const fastPeriod = Math.max(2, Math.round(prices.length * 0.08));
+  const tailSlow = prices.slice(-slowPeriod);
+  const tailFast = prices.slice(-fastPeriod);
+  const e5 = ema(tailFast, fastPeriod);
+  const e20 = ema(tailSlow, slowPeriod);
   const drift = Math.abs(e5 - e20);
   const scale = Math.max(1e-9, Math.abs(e20)) * 1e-5; // treat sub-ppm gaps as flat
   let direction: MarketDirection = "FLAT";
