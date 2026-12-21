@@ -168,15 +168,18 @@ self.onmessage = (e: MessageEvent<InMsg>) => {
       navEngine = nav;
       postNavStatus();
       if (lastTickMeta && lastCfg) {
+        const cleanDigits = msg.digits.filter((d) => d >= 0 && d <= 9);
+        const seededLastDigit = cleanDigits.length > 0 ? cleanDigits[cleanDigits.length - 1] : lastTickMeta.digit;
+        const seededLastPrice = msg.prices && msg.prices.length > 0 ? msg.prices[msg.prices.length - 1] : lastTickMeta.quote;
         const res = nav.calculate({
-          price: lastTickMeta.quote,
+          price: seededLastPrice,
           pip: lastTickMeta.pip,
           epoch: lastTickMeta.ts,
           tickId: lastTickMeta.tickId,
           duration: lastCfg.duration,
           symbol: lastCfg.symbol,
           rttMs: lastTickMeta.rttMs,
-          digit: lastTickMeta.digit,
+          digit: seededLastDigit,
           market: lastCfg.market,
           barrier: lastCfg.barrier,
           predictDigit: lastCfg.predictDigit,
