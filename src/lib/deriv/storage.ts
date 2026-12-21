@@ -20,7 +20,10 @@ export function loadConfig(): AppConfig {
       symbol: SYMBOLS.some((item) => item.value === parsed.symbol)
         ? parsed.symbol
         : DEFAULT_CONFIG.symbol,
-     lookback: snapLookback(Number(parsed.lookback ?? DEFAULT_CONFIG.lookback)),
+        lookback: snapLookback(Number(parsed.lookback ?? DEFAULT_CONFIG.lookback)),
+      latencyOffsetMs: Number.isFinite(Number(parsed.latencyOffsetMs))
+        ? Math.min(5000, Math.max(0, Math.round(Number(parsed.latencyOffsetMs))))
+        : DEFAULT_CONFIG.latencyOffsetMs,
       rules: { ...DEFAULT_CONFIG.rules, ...(parsed.rules ?? {}) },
       navRules: { ...DEFAULT_CONFIG.navRules, ...(parsed.navRules ?? {}) },
       navThresholds: { ...DEFAULT_CONFIG.navThresholds, ...(parsed.navThresholds ?? {}) },
