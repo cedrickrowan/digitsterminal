@@ -56,14 +56,14 @@ export function shannonEntropy(freq: number[], n: number): number {
   return h;
 }
 
-// Z-score of observed entropy vs ideal uniform max log2(10)≈3.3219.
-// Approximate variance of H_hat under uniform: Var ≈ (k-1) / (2 n ln2^2) is rough;
-// we use a stable plug-in: z = (H - H_uniform) / sqrt((H_uniform * (1 - H_uniform / log2(10))) / n)
+// Miller–Madow bias-corrected Z-score of observed entropy vs ideal uniform log2(10),
+// matching DigitsEngine in navigator.ts: H_std = sqrt((K - 1) / 2) / (n * ln 2).
 export function entropyZ(h: number, n: number): number {
   if (n < 5) return 0;
   const Hmax = Math.log2(10);
-  const se = Math.sqrt(Math.max(1e-9, (Hmax * (1 - h / Hmax)) / n));
-  return (h - Hmax) / se;
+  const mmCorr = 9 / (2 * n * Math.LN2);
+  const hStd = Math.sqrt(4.5) / (n * Math.LN2);
+  return hStd > 0 ? (h + mmCorr - Hmax) / hStd : 0;
 }
 
 // "Bias index" — total variation distance from uniform, in [0,1].
