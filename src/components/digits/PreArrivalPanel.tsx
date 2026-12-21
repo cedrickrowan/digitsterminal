@@ -24,7 +24,7 @@ function PreArrivalPanelImpl({ forecasts, physics, topDigit }: Props) {
     <div className="rounded-md border border-border bg-card px-2 py-2 text-[11px]">
       <div className="mb-1 flex items-center justify-between px-1">
         <span className="font-semibold">
-          Pre-Arrival Engine <span className="text-muted-foreground">· horizon {physics?.horizonTargetDepth ?? 1}t</span>
+          Pre-Arrival Index (0–100) <span className="text-muted-foreground">· horizon {physics?.horizonTargetDepth ?? 1}t</span>
         </span>
         <span className="font-mono text-[10px] text-muted-foreground">
           {physics?.ready && typeof physics?.computeMs === "number"
@@ -63,12 +63,11 @@ function PreArrivalPanelImpl({ forecasts, physics, topDigit }: Props) {
               <div className={`font-mono text-xs font-bold leading-tight ${f.digit === topDigit ? "text-cyan" : "text-foreground"}`}>
                 {f.digit}
               </div>
-              <div className="font-mono text-[10px] tabular-nums">
+                <div className="font-mono text-[10px] tabular-nums">
                 {typeof f.preArrivalProbability === "number"
-                  ? `${f.preArrivalProbability.toFixed(1)}%`
+                  ? `${f.preArrivalProbability.toFixed(1)} pt`
                   : "—"}
               </div>
- 
               <div className="text-[9px] uppercase text-muted-foreground">
                 {f.isExhaustedState
                   ? "spent"
