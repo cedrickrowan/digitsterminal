@@ -203,7 +203,8 @@ export function runPreArrivalAnalysis(
       else break;
     }
 
-    const satWindow = Math.min(6, len);
+    const satWindow = Math.min(len, Math.max(3, Math.round(len * 0.12)));
+    const exhaustThreshold = Math.max(3, Math.ceil(satWindow * 0.35));
     let recentHits = 0;
     for (let i = len - satWindow; i < len; i++) if (ticksBuffer[i] === d) recentHits++;
 
@@ -211,7 +212,7 @@ export function runPreArrivalAnalysis(
     for (let i = 0; i < len; i++) if (ticksBuffer[i] === d) activityHits++;
     const isInactiveState = activityHits === 0;
 
-    const isExhaustedState = explicitCurrentStreakCount >= 3 || recentHits >= 3;
+    const isExhaustedState = explicitCurrentStreakCount >= 3 || recentHits >= exhaustThreshold;
     const isQuantumLockWarning = !isExhaustedState && !isInactiveState && baseAccuracy > 48 && isStreamHighlyPersistent;
 
     let predictedStreakLength = 0;
