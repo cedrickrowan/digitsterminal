@@ -1196,32 +1196,27 @@ export default function DigitsApp() {
           purchaseInMs={purchaseInMs}
           deadZonePct={cfg.navThresholds.deadZoneThresholdPct ?? 10}
         />
-         <PredictedDigit
+        <PredictedDigit
           digit={cfg.predictDigit}
           market={cfg.market}
-           confidence={
-            navResult?.marketMultiContractProb !== undefined &&
-            (cfg.market === "matches" || cfg.market === "differs")
+          actionLabel={navResult?.marketAction || undefined}
+          c1Prob={navResult?.marketRecProb}
+          confidence={
+            navResult?.marketMultiContractProb !== undefined
               ? navResult.marketMultiContractProb
               : cfg.market === "differs"
-                ? (navResult?.digits?.[cfg.predictDigit]?.landingProb !== undefined
-                    ? 1 - navResult.digits[cfg.predictDigit].landingProb
-                    : 0.90)
-                : (navResult?.digits?.[cfg.predictDigit]?.landingProb !== undefined
-                    ? navResult.digits[cfg.predictDigit].landingProb
-                    : Math.min(1, Number(context.weighted?.[cfg.predictDigit] ?? 0.10)))
+                ? 0.90
+                : Math.min(1, Number(context.weighted?.[cfg.predictDigit] ?? 0.10))
           }
-
           matched={matched}
           armed={armed}
           highlight={Boolean(
-            (cfg.market === "matches" || cfg.market === "differs") &&
             navResult &&
             navResult.alertDecision === "READY / MANUAL ALERT" &&
-            navResult.navTargetDigit === cfg.predictDigit
+            ((cfg.market !== "matches" && cfg.market !== "differs") ||
+              navResult.navTargetDigit === cfg.predictDigit)
           )}
           entryPrice={openEntry?.price ?? null}
-
           lastPrice={lastPrice}
           pip={pip}
         />
