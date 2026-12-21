@@ -136,7 +136,7 @@ export class DigitEngine {
       const k2 = b * 10 + c;
       this.mk2Counts[k2 * 10 + digit]++;
       this.mk2Row[k2]++;
-      if (this.size >= 4 || this.size >= 3) {
+      if (this.size >= 4) {
         // trigram a→b→c produced `digit`
         const k3 = a * 10 * 10 + b * 10 + c;
         this.mk3Counts[k3 * 10 + digit]++;
