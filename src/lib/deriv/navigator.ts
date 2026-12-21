@@ -349,9 +349,8 @@ function buildNavRuleHits(
   const targetStep =
     contractProbs[0]?.step ?? Math.max(1, delayTicks + Math.max(1, duration));
 
-  // 2. Markov target probability at the configured entry-delay horizon.
-  const markovEntryStep = Math.max(0, Math.floor(Number(t.entryDelayTicks ?? 1)));
-  const pMarkovEntryPct = pMarkovEntryTarget * 100;
+    // 2. Markov target probability at the exact settlement horizon (entryDelay + duration).
+  const pMarkovEntryPct = pMarkovDTarget * 100;
   const m1Thr = t.triggerMarkovAbove ?? 18;
   hits.push({
     rule: "markov",
@@ -361,9 +360,10 @@ function buildNavRuleHits(
     metric: pMarkovEntryPct,
     slopeDir: isDiffers ? "down" : "up",
     detail: isDiffers
-      ? `M^${markovEntryStep} P(${target})=${pMarkovEntryPct.toFixed(0)}% ≤ ${m1Thr}% (differs)`
-      : `M^${markovEntryStep} P(${target})=${pMarkovEntryPct.toFixed(0)}% > ${m1Thr}%`,
+      ? `M^${targetStep} P(${target})=${pMarkovEntryPct.toFixed(0)}% ≤ ${m1Thr}% (differs)`
+      : `M^${targetStep} P(${target})=${pMarkovEntryPct.toFixed(0)}% > ${m1Thr}%`,
   });
+
 
   // 3. Trailing streak of target digit (Matches: streak >= thr; Differs: no active streak of target)
   const stk = tailStreak(win);
@@ -1245,8 +1245,7 @@ export class DigitsEngine {
     const available = Math.min(this.priceCount, this.bufferSize, 2000);
     const start = this.priceCount - available;
     const transitions = [[1, 1], [1, 1]];
-    const lastStart = available - finalOffset;
-
+    const lastStart = available - finalOffset - 1;
     for (let base = 0; base <= lastStart; base++) {
       let previous: number | null = null;
       for (let c = 0; c < contracts; c++) {
