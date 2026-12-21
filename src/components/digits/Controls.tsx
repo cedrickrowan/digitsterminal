@@ -68,6 +68,20 @@ const MARKETS: { key: Market; label: string }[] = [
   const [predictDraft, setPredictDraft] = useState<string>(String(cfg.predictDigit));
   useEffect(() => { setPredictDraft(String(cfg.predictDigit)); }, [cfg.predictDigit]);
 
+  const [durationDraft, setDurationDraft] = useState<string>(String(cfg.duration));
+  useEffect(() => { setDurationDraft(String(cfg.duration)); }, [cfg.duration]);
+
+  const commitDuration = (raw: string) => {
+    const val = Math.floor(Number(raw));
+    if (Number.isFinite(val) && val >= 1) {
+      const clamped = Math.min(100, val);
+      setDurationDraft(String(clamped));
+      if (clamped !== cfg.duration) onChange({ duration: clamped });
+    } else {
+      setDurationDraft(String(cfg.duration));
+    }
+  };
+
   const commitDigit = (raw: string, fallback: number, apply: (v: number) => void, setDraft: (s: string) => void) => {
     const trimmed = raw.trim();
     if (trimmed === "") {
@@ -206,21 +220,16 @@ const MARKETS: { key: Market; label: string }[] = [
             />
           )}
         </label>
-        <label className="flex flex-col gap-1">
+         <label className="flex flex-col gap-1">
           <span className="text-muted-foreground">Duration (ticks)</span>
           <input
-  type="number" min={1} max={100}
-  className="rounded border border-input bg-background px-2 py-1.5 font-mono"
-  value={cfg.duration || ""}
-  onChange={(e) => {
-    const raw = e.target.value;
-    if (raw === "") { onChange({ duration: 0 }); return; }
-    onChange({ duration: Math.min(100, Math.max(1, Math.floor(Number(raw)))) });
-  }}
-  onBlur={() => {
-    if (!cfg.duration || cfg.duration < 1) onChange({ duration: 1 });
-  }}
-/>
+            type="number" min={1} max={100}
+            className="rounded border border-input bg-background px-2 py-1.5 font-mono"
+            value={durationDraft}
+            onChange={(e) => setDurationDraft(e.target.value)}
+            onBlur={() => commitDuration(durationDraft)}
+            onKeyDown={(e) => { if (e.key === "Enter") commitDuration(durationDraft); }}
+          />
         </label>
         <label className="flex flex-col gap-1">
           <span className="text-muted-foreground">Exec lag (ms)</span>
