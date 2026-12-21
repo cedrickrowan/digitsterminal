@@ -71,7 +71,7 @@ const MARKETS: { key: Market; label: string }[] = [
   const [durationDraft, setDurationDraft] = useState<string>(String(cfg.duration));
   useEffect(() => { setDurationDraft(String(cfg.duration)); }, [cfg.duration]);
 
-  const commitDuration = (raw: string) => {
+    const commitDuration = (raw: string) => {
     const val = Math.floor(Number(raw));
     if (Number.isFinite(val) && val >= 1) {
       const clamped = Math.min(100, val);
@@ -79,6 +79,21 @@ const MARKETS: { key: Market; label: string }[] = [
       if (clamped !== cfg.duration) onChange({ duration: clamped });
     } else {
       setDurationDraft(String(cfg.duration));
+    }
+  };
+
+  const [lagDraft, setLagDraft] = useState<string>(String(cfg.latencyOffsetMs));
+  useEffect(() => { setLagDraft(String(cfg.latencyOffsetMs)); }, [cfg.latencyOffsetMs]);
+
+  const commitLag = (raw: string) => {
+    const trimmed = raw.trim();
+    const val = Math.round(Number(trimmed));
+    if (trimmed !== "" && Number.isFinite(val) && val >= 0) {
+      const clamped = Math.min(5000, val);
+      setLagDraft(String(clamped));
+      if (clamped !== cfg.latencyOffsetMs) onChange({ latencyOffsetMs: clamped });
+    } else {
+      setLagDraft(String(cfg.latencyOffsetMs));
     }
   };
 
@@ -240,13 +255,15 @@ const MARKETS: { key: Market; label: string }[] = [
             onChange={(e) => onChange({ latencyOffsetMs: Number(e.target.value) })}
           />
         </label>
-        <label className="flex flex-col gap-1">
-          <span className="text-muted-foreground">Stake</span>
+         <label className="flex flex-col gap-1">
+          <span className="text-muted-foreground">Exec lag (ms)</span>
           <input
-            type="number" min={0.35} step="0.01"
+            type="number" min={0} max={5000} step={50}
             className="rounded border border-input bg-background px-2 py-1.5 font-mono"
-            value={cfg.stake}
-            onChange={(e) => onChange({ stake: Number(e.target.value) })}
+            value={lagDraft}
+            onChange={(e) => setLagDraft(e.target.value)}
+            onBlur={() => commitLag(lagDraft)}
+            onKeyDown={(e) => { if (e.key === "Enter") commitLag(lagDraft); }}
           />
         </label>
       </div>
