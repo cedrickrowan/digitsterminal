@@ -499,12 +499,12 @@ export default function DigitsApp() {
 
   // Notify the worker when the user changes lookback: both analysis buffers
   // resize and the navigator is re-seeded from the main-thread ring.
-  useEffect(() => {
+   useEffect(() => {
     const targetLookback = Math.min(MAX_BUFFER, Math.max(2, Math.round(cfg.lookback || 100)));
     workerRef.current?.postMessage({ type: "lookback", lookback: targetLookback });
     workerRef.current?.postMessage({ type: "navLookback", size: targetLookback });
     const seed = bufRef.current!.lastN(targetLookback);
-    if (seed.length > 0) {
+    if (seed.length >= targetLookback) {
       workerRef.current?.postMessage({
         type: "navSeed",
         digits: seed,
@@ -894,15 +894,17 @@ export default function DigitsApp() {
     const derived = useMemo(() => {
     const activeLb = Math.min(MAX_BUFFER, Math.max(2, Math.round(cfg.lookback || 100)));
     const win = buf.slice(-activeLb);
-    const win20 = win.slice(-20);
-    const win50 = win.slice(-50);
-    const win100 = win.slice(-100);
+    const fastLen = Math.max(2, Math.round(activeLb * 0.25));
+    const midLen = Math.max(2, Math.round(activeLb * 0.50));
+    const win20 = win.slice(-fastLen);
+    const win50 = win.slice(-midLen);
+    const win100 = win;
         if (win.length === 0) {
       const flatFreq = new Array(10).fill(0);
       return {
         freq: flatFreq, win, win20, win50, win100,
         chi: 0, chiIndep: 0, h20: 2.3, h50: 2.3, h100: 2.3,
-        hZ20: 0, hZ50: 0, bias: 0, coldDigit: 0, coldGap: 0,
+        hZ20: 0, hZ50: 0, bias: 0, coldDigit: 0, coldGap: 0, 
         follow: { probs: new Array(10).fill(0), total: 0, counts: [] },
         followPrefix: null,
         mk: Array.from({ length: 10 }, () => new Array(10).fill(0.1)),
@@ -966,7 +968,7 @@ export default function DigitsApp() {
     const p = priceSeriesRef.current ? priceSeriesRef.current.toArray().slice(-activeLb) : [];
     const d = priceDeltasRef.current ? priceDeltasRef.current.toArray().slice(-activeLb) : [];
 
-    // Safety guard: if the app has just booted up and contains no metrics, return a balanced baseline state
+    // Safety gpuard: if the app has just booted up and contains no metrics, return a balanced baseline state
     if (buf.length === 0 || p.length === 0 || d.length === 0) {
       return {
         ema: { direction: "FLAT" as const },
@@ -1183,7 +1185,7 @@ export default function DigitsApp() {
           barrier={cfg.barrier}
           predictDigit={cfg.predictDigit}
           pEven={navResult?.evenOdd ? navResult.evenOdd.pEven : derived.split.pEven}
-          pHigh={derived.split.pHigh}
+          pHigh={navResult?.overUnder ? navResult.overUnder.pOver : derived.split.pHigh}
           rise={{ 
             up: navResult?.riseFall ? navResult.riseFall.pRise : derived.rf.up, 
             down: navResult?.riseFall ? navResult.riseFall.pFall : derived.rf.down 
@@ -1270,13 +1272,14 @@ export default function DigitsApp() {
         />
       <RecentTicks digits={buf} />
         <MarkovMatrix matrix={derived.mk} lastDigit={lastDigit} predict={cfg.predictDigit} />
-        <PatternsPanel
+      <PatternsPanel
           bigrams={derived.bigrams}
           trigrams={derived.trigrams}
           chiUnif={derived.chi}
           chiIndep={derived.chiIndep}
           hZ20={derived.hZ20}
           hZ50={derived.hZ50}
+          lookback={derived.win.length}
           bias={derived.bias}
         />
         <StatsPanel
