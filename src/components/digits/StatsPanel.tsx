@@ -18,13 +18,16 @@ interface Props {
 }
 
 function StatsPanelImpl(p: Props) {
+  const lb = p.lookback ?? 100;
+  const fastLb = Math.max(2, Math.round(lb * 0.25));
+  const midLb = Math.max(2, Math.round(lb * 0.50));
   return (
     <div className="space-y-2 rounded-md border border-border bg-card px-3 py-2 text-xs">
       <div className="grid grid-cols-2 gap-1 tabular-nums">
-        <div>χ² ({p.lookback ?? 100}): <span className="font-semibold">{p.chi.toFixed(2)}</span></div>
-        <div>H₂₀: <span className="font-semibold">{p.h20.toFixed(2)}</span></div>
-        <div>H₅₀: <span className="font-semibold">{p.h50.toFixed(2)}</span></div>
-        <div>H₁₀₀: <span className="font-semibold">{p.h100.toFixed(2)}</span></div>
+        <div>χ² ({lb}): <span className="font-semibold">{p.chi.toFixed(2)}</span></div>
+        <div>H ({fastLb}): <span className="font-semibold">{p.h20.toFixed(2)}</span></div>
+        <div>H ({midLb}): <span className="font-semibold">{p.h50.toFixed(2)}</span></div>
+        <div>H ({lb}): <span className="font-semibold">{p.h100.toFixed(2)}</span></div>
       </div>
       <div className="border-t border-border pt-2">
         Coldest: digit <span className="font-semibold">{p.coldDigit}</span> · gap {p.coldGap} ·
