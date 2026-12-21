@@ -200,7 +200,9 @@ function EnsemblePanelImpl(p: Props) {
     <div className="relative overflow-hidden rounded-lg border border-cyan/40 bg-gradient-to-b from-card to-background px-3 py-3 shadow-[0_0_24px_-8px_var(--color-cyan)]">
       <div className="mb-2 flex items-center justify-between">
         <span className="text-[10px] uppercase tracking-widest text-cyan">
-          ENSEMBLE - BAYESIAN FUSION · t+{p.nav?.settleStep ?? "—"}
+          {dir.source === "navigator"
+            ? `MARKOV HORIZON · C1 @ t+${p.nav?.settleStep ?? "—"}`
+            : "BAYESIAN FUSION · SEEDING"}
         </span>
         <span
           className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
@@ -232,7 +234,7 @@ function EnsemblePanelImpl(p: Props) {
         </div>
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex justify-between text-[11px] text-muted-foreground">
-            <span>{p.market === "matches" ? "Landing confidence" : "Confidence"}</span>
+            <span>{p.market === "risefall" ? "Momentum score (50% fair)" : "C1 landing prob"}</span>
             <span className={`font-mono ${dir.tone === "cyan" ? "text-cyan" : "text-magenta"}`}>
               {(dir.conf * 100).toFixed(1)}%
             </span>
