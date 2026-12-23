@@ -358,10 +358,10 @@ const delayMarkov = run(
 const markovRule = delayMarkov.navRuleHits.find((hit) => hit.rule === "markov");
 const settlementMarkovRule = delayMarkov.navRuleHits.find((hit) => hit.rule === "markovD");
 check(
-  "legacy Markov uses entry-delay horizon independently of contract duration",
-  !!markovRule &&
-    Math.abs(markovRule.metric! - markovTargetProbability(0, 2) * 100) < 1e-10 &&
-    markovRule.detail.startsWith("M^2 "),
+  "Markov rule uses the same settlement horizon as Settlement Markov (no +1/+2 mismatch)",
+  !!markovRule && !!settlementMarkovRule &&
+    Math.abs(markovRule.metric! - settlementMarkovRule.metric!) < 1e-10 &&
+    markovRule.detail.startsWith("M^5 "),
 );
 check(
   "settlement Markov reports and uses entry delay plus duration",
