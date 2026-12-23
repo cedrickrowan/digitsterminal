@@ -369,17 +369,14 @@ check(
     Math.abs(settlementMarkovRule.metric! - markovTargetProbability(0, 5) * 100) < 1e-10 &&
     settlementMarkovRule.detail.startsWith("M^5 "),
 );
-const zeroDelayMarkovMiss = run(0, allOff, { ...thr, entryDelayTicks: 0, maxContracts: 1 });
-const zeroDelayMarkovHit = run(7, allOff, { ...thr, entryDelayTicks: 0, maxContracts: 1 });
-const zeroDelayMissRule = zeroDelayMarkovMiss.navRuleHits.find((hit) => hit.rule === "markov");
-const zeroDelayHitRule = zeroDelayMarkovHit.navRuleHits.find((hit) => hit.rule === "markov");
+const zeroDelayMarkov = run(0, allOff, { ...thr, entryDelayTicks: 0, maxContracts: 1 });
+const zeroDelayMarkovRule = zeroDelayMarkov.navRuleHits.find((hit) => hit.rule === "markov");
+const zeroDelaySettleRule = zeroDelayMarkov.navRuleHits.find((hit) => hit.rule === "markovD");
 check(
-  "zero-delay Markov uses the current digit (M^0)",
-  !!zeroDelayMissRule &&
-    !!zeroDelayHitRule &&
-    zeroDelayMissRule.metric === 0 &&
-    zeroDelayHitRule.metric === 100 &&
-    zeroDelayMissRule.detail.startsWith("M^0 "),
+  "zero-delay Markov settles at T+Duration (M^3), same as Settlement Markov",
+  !!zeroDelayMarkovRule && !!zeroDelaySettleRule &&
+    Math.abs(zeroDelayMarkovRule.metric! - zeroDelaySettleRule.metric!) < 1e-10 &&
+    zeroDelayMarkovRule.detail.startsWith("M^3 "),
 );
 
 const oneContractEngine = new DigitsEngine(25);
