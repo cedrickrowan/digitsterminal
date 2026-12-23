@@ -27,7 +27,7 @@ const NAV_RULE_META: {
 }[] = [
   // Legacy 7 rules
   { key: "ensemble", label: "Ensemble% >", thr: "triggerEnsembleAbove", suffix: "%" },
-  { key: "markov", label: "Markov% >", thr: "triggerMarkovAbove", suffix: "%" },
+  { key: "markov", label: "Markov settle% >", thr: "triggerMarkovAbove", suffix: "%" },
   { key: "streak", label: "Streak ≥", thr: "triggerStreak", step: 1 },
   { key: "prob", label: "Freq% <", thr: "triggerProbBelow", suffix: "%" },
   { key: "sequence", label: "Follow-D% >", thr: "triggerSequenceAbove", suffix: "%" },
