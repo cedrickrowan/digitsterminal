@@ -234,7 +234,7 @@ function EnsemblePanelImpl(p: Props) {
         </div>
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex justify-between text-[11px] text-muted-foreground">
-            <span>{p.market === "risefall" ? "Momentum score (50% fair)" : "C1 landing prob"}</span>
+           <span>{p.market === "risefall" ? "Momentum score (50% fair)" : dir.side.startsWith("DEAD ZONE") ? "Tie (barrier) prob" : "C1 landing prob"}</span>
             <span className={`font-mono ${dir.tone === "cyan" ? "text-cyan" : "text-magenta"}`}>
               {(dir.conf * 100).toFixed(1)}%
             </span>
