@@ -1224,6 +1224,25 @@ export class DigitsEngine {
     return Math.min(1, Math.max(0, won));
   }
 
+    /** Empirical (Laplace-smoothed) win rate of ONE Rise/Fall contract over the selected
+   *  Lookback, sampled at the simulator's exact offsets: entry at +Entry Delay,
+   *  settlement at +Entry Delay + Duration. */
+  private directionalFirstWinRate(direction: "RISE" | "FALL", duration: number, entryDelay: number): number {
+    const delay = Math.max(0, Math.floor(entryDelay));
+    const durationTicks = Math.max(1, Math.floor(duration));
+    const available = Math.min(this.priceCount, this.bufferSize, 2000);
+    const start = this.priceCount - available;
+    let wins = 1;
+    let total = 2;
+    for (let base = 0; base + delay + durationTicks <= available - 1; base++) {
+      const entryPrice = this.prices[(start + base + delay) % 2000];
+      const settlePrice = this.prices[(start + base + delay + durationTicks) % 2000];
+      total++;
+      if (direction === "RISE" ? settlePrice > entryPrice : settlePrice < entryPrice) wins++;
+    }
+    return wins / total;
+  }
+
   /** Estimate P(≥1 directional contract win) using a Markov chain of historical
    *  contract outcomes sampled at the configured entry and settlement cadence. */
   private computeDirectionalSetAtLeastOnce(
@@ -2139,8 +2158,8 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     } else if (market === "risefall" && riseFall) {
       if (riseFall.rec !== "HOLD") {
         marketAction = riseFall.rec;
-        marketRecProb = riseFall.prob;
-        marketEdge = riseFall.prob - 0.5;
+        marketRecProb = this.directionalFirstWinRate(riseFall.rec, D, entryDelay);
+        marketEdge = marketRecProb - 0.5;
         marketScore = Math.max(0, marketEdge);
       }
     } else if (market === "differs") {
