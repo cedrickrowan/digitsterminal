@@ -223,7 +223,7 @@ export const NAV_EXECUTION_CUTOFF_MS = 600;
 export const NAV_RULE_LABELS: Record<keyof NavRuleToggles, string> = {
   // 7 Legacy rules
   ensemble: "Ensemble% >",
-  markov: "Markov entry% >",
+  markov: "Markov settle% >",
   streak: "Streak ≥",
   prob: "Freq% <",
   sequence: "Follow-D% >",
