@@ -289,12 +289,25 @@ const overUnderFailedRuleResult = overUnderFailedRuleEngine.evaluateSnapshot(
   },
 );
 check(
-  "a failing enabled Navigator rule blocks an otherwise READY O/U recommendation",
+  "a digit-target rule on the hidden Predict digit does not block an O/U recommendation",
   overUnderFailedRuleResult?.overUnder?.rec === "OVER" &&
     overUnderFailedRuleResult.navRuleHits.some((hit) => hit.rule === "ensemble" && !hit.pass) &&
-    overUnderFailedRuleResult.alertDecision === "HOLD / RULES NOT MET",
+    overUnderFailedRuleResult.alertDecision === "READY / MANUAL ALERT",
 );
-
+const overUnderZoneRuleEngine = new DigitsEngine(25);
+const overUnderZoneRuleResult = overUnderZoneRuleEngine.evaluateSnapshot(
+  overUnderReadyDigits,
+  overUnderReadyPrices,
+  {
+    ...overUnderInput,
+    navRules: { ...allOff, barrier: true, hurstFilter: true },
+    navThresholds: { ...overUnderInput.navThresholds, hurstMinEdge: 1 },
+  },
+);
+check(
+  "a failing zone-level rule (Hurst) still blocks O/U",
+  overUnderZoneRuleResult?.alertDecision === "HOLD / RULES NOT MET",
+);
 const weakPersistenceDigits = [2, 6, 5, 3, 8, 7, 0, 2, 3, 0, 8, 9, 4, 2, 1, 9, 2, 9, 0, 4, 4, 6, 4, 6, 8];
 const weakPersistencePrices = weakPersistenceDigits.map((_, i) => 1000 + i * 0.01);
 const weakPersistenceEngine = new DigitsEngine(25);
