@@ -235,6 +235,28 @@ const MARKETS: { key: Market; label: string }[] = [
             />
           )}
         </label>
+        {(cfg.market === "matches" || cfg.market === "differs") && (
+          <label className="flex flex-col gap-1">
+            <span className="text-muted-foreground">Confluence Barrier (0-9)</span>
+            <input
+              type="number" min={0} max={9} step={1} inputMode="numeric"
+              className="rounded border border-input bg-background px-2 py-1.5 font-mono"
+              value={barrierDraft}
+              onChange={(e) => {
+                const raw = e.target.value;
+                setBarrierDraft(raw);
+                if (raw.trim() !== "" && Number.isFinite(Number(raw))) {
+                  const clamped = Math.max(0, Math.min(9, Math.round(Number(raw))));
+                  if (clamped !== cfg.barrier) onChange({ barrier: clamped });
+                }
+              }}
+              onBlur={() => commitDigit(barrierDraft, cfg.barrier, (v) => onChange({ barrier: v }), setBarrierDraft)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") commitDigit(barrierDraft, cfg.barrier, (v) => onChange({ barrier: v }), setBarrierDraft);
+              }}
+            />
+          </label>
+        )}
          <label className="flex flex-col gap-1">
           <span className="text-muted-foreground">Duration (ticks)</span>
           <input
