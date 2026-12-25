@@ -2225,7 +2225,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
           totalContracts,
         );
       } else {
-        marketMultiContractProb = 1 - Math.pow(0.5, totalContracts);
+       marketMultiContractProb = 0;
       }
     }
         
