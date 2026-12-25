@@ -1887,7 +1887,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     const edgeGateMin = input.navThresholds?.edgeGateMinPct ?? 0;
     const settledCount = input.sessionSettledCount ?? 0;
     const liveEdgePct = input.sessionEdgePct ?? 0;
-    const sessionEdgePass = !edgeGateOn || settledCount === 0 || liveEdgePct >= edgeGateMin;
+    const sessionEdgePass = !edgeGateOn || settledCount < 20 || liveEdgePct >= edgeGateMin;
     const lorenzStableOk = !input.navRules?.lorenzStable || !lorenzFlip;
     const entropyRuleOk = !input.navRules?.lowEntropy || entropyZ <= (input.navThresholds?.entropyZMax ?? -1);
     const hurstRuleOk = !input.navRules?.hurstFilter || Math.abs(hurstH - 0.5) >= (input.navThresholds?.hurstMinEdge ?? 0.05);
