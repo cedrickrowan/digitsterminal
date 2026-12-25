@@ -398,13 +398,13 @@ export default function DigitsApp() {
             cadenceOf(currentCfg.symbol, gapsRef.current?.median() ?? 0) -
             sinceTickMs -
             currentCfg.latencyOffsetMs;
-          if (!wasReady && armedRef.current && feedSafe && isAlertAudioMarket && buyWindowMs > 0) {
+           if (!wasReady && pendingSimRef.current.length === 0 && armedRef.current && feedSafe && isAlertAudioMarket && buyWindowMs > 0) {
             cancelLeadUpFire();
             beep();
             setFlash(true);
             window.setTimeout(() => setFlash(false), nav?.executionCutoffMs ?? 600);
           }
-         if (!wasReady && pendingSimRef.current.length === 0 && (currentCfg.mode === "alert" || (armedRef.current && feedSafe))) {
+            if (!wasReady && pendingSimRef.current.length === 0 && (!isAlertAudioMarket || buyWindowMs > 0) && (currentCfg.mode === "alert" || (armedRef.current && feedSafe))) {
             const sigId = Date.now() + Math.random();
             const entryPrice = lastPriceRef.current;
             const actionUpper = (nav?.marketAction ?? "").toUpperCase();
