@@ -412,7 +412,7 @@ function buildNavRuleHits(
 
   let bestSeq = sequenceFollowups(win, pattern, firstSettle);
   let bestStep = firstSettle;
-  let bestPSeq = (bestSeq.probs[target] ?? 0) * 100;
+  let bestPSeq = bestSeq.total >= 3 ? (bestSeq.probs[target] ?? 0) * 100 : isDiffers ? 100 : 0;
   let strideHits = 0;
   let strideSamples = 0;
 
