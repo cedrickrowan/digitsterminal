@@ -287,7 +287,11 @@ export interface NavRuleHit {
   trendDir?: TickTrendDir;
 }
 
-const pctOf = (x: number) => `${(x * 100).toFixed(2)}%`;
+ const pctOf = (x: number) => `${(x * 100).toFixed(2)}%`;
+
+/** Over/Under alerts only use checklist rules that describe the barrier zone. Digit-target
+ *  rules (multi-hit, fresh, streak, parity, ...) are applied inside computeOverUnder in zone form. */
+const OU_CHECKLIST_RULES = new Set<keyof NavRuleToggles>(["barrier", "lowEntropy", "hurstFilter", "lorenzStable"]);
 
 /** Evaluate the six Navigator trigger rules against the user-selected digit's
  *  exact DP outputs. Disabled rules are reported but never block. */
@@ -2232,6 +2236,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
     let selectedCount = 0;
     const checkedRules = input.navRules ?? {};
     for (const ruleKey in checkedRules) {
+      if (market === "overunder" && !OU_CHECKLIST_RULES.has(ruleKey as keyof NavRuleToggles)) continue;
       if (checkedRules[ruleKey as keyof typeof checkedRules]) {
         selectedCount++;
         const match = navRuleHits.find((h) => h.rule === ruleKey);
@@ -2260,7 +2265,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
       }
       const delta = h.metric - prevVal;
       h.trendDir = delta > 1e-6 ? "up" : delta < -1e-6 ? "down" : "flat";
-      if (trendGateOn && h.enabled) {
+      if (trendGateOn && h.enabled && (market !== "overunder" || OU_CHECKLIST_RULES.has(h.rule))) {
         if (h.slopeDir === "up" && h.trendDir !== "up") {
           allRulesIncreasing = false;
           h.detail += ` · ↓/flat (prev ${prevVal.toFixed(2)})`;
