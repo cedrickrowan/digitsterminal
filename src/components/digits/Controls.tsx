@@ -286,9 +286,9 @@ const MARKETS: { key: Market; label: string }[] = [
         <div className="mb-1 flex items-center justify-between">
           <span className="text-[10px] uppercase tracking-widest text-cyan">
             {cfg.market === "differs"
-              ? "Differs trigger rules (20 · strict AND)"
+              ? "Differs trigger rules (21 · strict AND)"
               : cfg.market === "matches"
-                ? "Matches trigger rules (20 · strict AND)"
+               ? "Matches trigger rules (21 · strict AND)"
                : "Rule checklist (Matches/Differs · O/U & E/O use Parity/Entropy/Hurst/Lorenz; R/F uses price Lorenz when checked)"}
           </span>
           <span className="text-[10px] text-muted-foreground">unchecked rules are ignored</span>
