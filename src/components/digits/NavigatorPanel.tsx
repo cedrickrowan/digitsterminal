@@ -347,7 +347,7 @@ function NavigatorPanelImpl({ result, alertElapsedMs, waiting, filled, size, mar
               </span>
               <span className="text-muted-foreground">C1 / Cluster prob</span>
               <span className="text-right">
-                {pct(result.marketRecProb)}
+              {result.marketAction ? pct(result.marketRecProb) : "— (HOLD)"}
                 {Math.abs(result.marketMultiContractProb - result.marketRecProb) > 1e-4
                   ? ` · ${pct(result.marketMultiContractProb)} cluster`
                   : ""}
