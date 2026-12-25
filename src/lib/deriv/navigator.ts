@@ -2129,7 +2129,10 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
             ? `Opp Parity:${oppParityOk ? `+${(-parityEdge * 100).toFixed(1)}%` : "✗"} · Opp ${targetIsOver ? `U${barrier}` : `O${barrier}`}:${oppZoneOk ? `+${(-zoneEdge * 100).toFixed(1)}%` : "✗"}`
             : `Parity:${parityMatch ? `+${(parityEdge * 100).toFixed(1)}%` : "✗"} · ${targetIsOver ? `O${barrier}` : `U${barrier}`}:${zoneMatch ? `+${(zoneEdge * 100).toFixed(1)}%` : "✗"}`,
     });
-      
+      const freshHit = navRuleHits.find((h) => h.rule === "freshness");
+    if (freshHit) {
+      freshHit.detail += ` · tired = seen in last ${Math.min(N, this.recentWindow)}, ≥${tiredCountLimit}× in last ${activeCountWin}, or repeated in last ${Math.min(N, this.tailWindow, 25)} ticks`;
+    }
     const matchesReady =
       navRulesEnabled &&
       market === "matches" &&
@@ -2289,7 +2292,7 @@ if (this.count < Math.min(this.bufferSize, 21)) return null;
        } else if (market === "differs") {
       const differsCeiling = (input.navThresholds?.differsProbabilityCeilingPct ?? 12) / 100;
       const differsColdGapMin = input.navRules?.freshness ? 0 : (input.navThresholds?.differsColdGapMin ?? 5);
-      const targetColdGap = N - 1 - (this.buffer.lastIndexOf(targetDigit));
+      const targetColdGap = N - 1 - this.buffer.subarray(0, N).lastIndexOf(targetDigit);
 
             // Configurable 5-tick cluster burst guard (default max 1 hit in last 5 ticks; set to 5 to disable)
       const maxBurst5 = Number.isFinite(input.navThresholds?.differsMaxBurst5)
